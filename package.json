@@ -1,0 +1,17 @@
+{
+  "name": "sarj-takip",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "EPDK + Supabase EV şarj istasyonu backend prototipi",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "sync:epdk": "node scripts/sync-epdk.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1"
+  }
+}

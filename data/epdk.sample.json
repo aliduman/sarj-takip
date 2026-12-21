@@ -1,0 +1,65 @@
+{
+  "statusCode": 200,
+  "numRows": 4,
+  "data": [
+    {
+      "sarjIstasyonuNo": "ŞRJ/8005",
+      "sarjIstasyonuAdi": "Kadıköy Sahil Şarj",
+      "marka": "Örnek Enerji",
+      "sarjIstasyonuIsletmecisi": "Örnek İşletmeci A.Ş.",
+      "adres": "Caferağa Mah. İstanbul",
+      "hizmetSekli": "HALKA_ACIK",
+      "yesilSarjIstasyonuMu": "EVET",
+      "enlem": "40,9901",
+      "boylam": "29,0290",
+      "soketler": [
+        { "soketNo": "SKT/8005-1", "soketTipi": "AC", "soketTuru": "AC_TYPE2", "soketGucu": "22" },
+        { "soketNo": "SKT/8005-2", "soketTipi": "DC", "soketTuru": "DC_CCS", "soketGucu": "180" }
+      ]
+    },
+    {
+      "sarjIstasyonuNo": "ŞRJ/8006",
+      "sarjIstasyonuAdi": "Beşiktaş İskele DC",
+      "marka": "Boğaz Şarj",
+      "sarjIstasyonuIsletmecisi": "Boğaz İşletme",
+      "adres": "Sinanpaşa Mah. İstanbul",
+      "hizmetSekli": "HALKA_ACIK",
+      "yesilSarjIstasyonuMu": "HAYIR",
+      "enlem": 41.0422,
+      "boylam": 29.0067,
+      "soketler": [
+        { "soketNo": "SKT/8006-1", "soketTipi": "DC", "soketTuru": "DC_CCS", "soketGucu": "120" },
+        { "soketNo": "SKT/8006-2", "soketTipi": "DC", "soketTuru": "DC_CHADEMO", "soketGucu": "50" }
+      ]
+    },
+    {
+      "sarjIstasyonuNo": "ŞRJ/8100",
+      "sarjIstasyonuAdi": "Çankaya Ofis Özel",
+      "marka": "Anadolu Güç",
+      "sarjIstasyonuIsletmecisi": "Anadolu İşletme",
+      "adres": "Kızılay Ankara",
+      "hizmetSekli": "OZEL",
+      "yesilSarjIstasyonuMu": "HAYIR",
+      "enlem": "39.9208",
+      "boylam": "32.8541",
+      "soketler": [
+        { "soketNo": "SKT/8100-1", "soketTipi": "AC", "soketTuru": "AC_TYPE2", "soketGucu": "11" }
+      ]
+    },
+    {
+      "sarjIstasyonuNo": "ŞRJ/8200",
+      "sarjIstasyonuAdi": "İzmir Konak Hub",
+      "marka": "Örnek Enerji",
+      "sarjIstasyonuIsletmecisi": "Örnek İşletmeci A.Ş.",
+      "adres": "Konak İzmir",
+      "hizmetSekli": "HALKA_ACIK",
+      "yesilSarjIstasyonuMu": "EVET",
+      "enlem": "38,4192",
+      "boylam": "27,1287",
+      "soketler": [
+        { "soketNo": "SKT/8200-1", "soketTipi": "AC", "soketTuru": "AC_TYPE2", "soketGucu": "22,5" },
+        { "soketNo": "SKT/8200-2", "soketTipi": "DC", "soketTuru": "DC_CCS", "soketGucu": "60" }
+      ]
+    }
+  ]
+}
