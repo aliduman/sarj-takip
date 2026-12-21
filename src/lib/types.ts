@@ -1,0 +1,58 @@
+export type Theme = 'dark' | 'light';
+
+export type Station = {
+  stationNo: string;
+  name: string;
+  networkBrand: string;
+  address: string;
+  lat: number;
+  lng: number;
+  hasAc: boolean;
+  hasDc: boolean;
+  serviceType?: string;
+  distanceM?: number;
+};
+
+export type Vehicle = {
+  id: string;
+  brand: string;
+  model: string;
+  batteryKwh?: number | null;
+  sockets?: string;
+  isDefault?: boolean;
+};
+
+export type Checkin = {
+  id: string;
+  stationNo: string;
+  vehicleId?: string | null;
+  vehicleBrand: string;
+  vehicleModel: string;
+  connectorType: string;
+  energyKwh: number | null;
+  totalCostTry: number | null;
+  status: 'success' | 'issue';
+  note: string;
+  chargedAt: string;
+  mine?: boolean;
+  stationName?: string;
+  networkBrand?: string;
+};
+
+export type SpendingSummary = {
+  vehicleId: string;
+  brand: string;
+  model: string;
+  totalEnergyKwh: number;
+  totalCostTry: number;
+  checkinCount: number;
+};
+
+export type Overlay =
+  | { type: 'none' }
+  | { type: 'search' }
+  | { type: 'nearby' }
+  | { type: 'station'; stationNo: string }
+  | { type: 'entry'; stationNo: string }
+  | { type: 'detail'; stationNo: string }
+  | { type: 'done'; stationNo: string };

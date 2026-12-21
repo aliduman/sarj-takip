@@ -1,0 +1,121 @@
+/* EV Şarj — Tasarım Tokenları v2 (sade)
+   Nötr zemin + tek vurgu (zümrüt #10B981, birincil CTA) + yalnızca soket tipinde AC (mavi) / DC (amber). */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0F1115;
+  --surface: #171A21;
+  --surface-2: #1F232C;
+  --map-bg: #12151B;
+  --map-road: #232834;
+  --map-road-2: #1B1F28;
+  --map-park: #16211C;
+  --map-water: #14202B;
+
+  --text: #F3F4F6;
+  --text-secondary: #A1A8B5;
+  --text-muted: #8B93A3;
+  --border: #262B35;
+  --border-strong: #6B7280;
+
+  --primary: #10B981;
+  --primary-hover: #34D399;
+  --on-primary: #052E22;
+  --primary-soft: rgba(16, 185, 129, 0.12);
+
+  --ac: #60A5FA;
+  --dc: #FBBF24;
+
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  --scrim: rgba(5, 7, 10, 0.55);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F7F7F5;
+  --surface: #FFFFFF;
+  --surface-2: #F1F2F0;
+  --map-bg: #EEEFEC;
+  --map-road: #FFFFFF;
+  --map-road-2: #E3E5E1;
+  --map-park: #E1EBDD;
+  --map-water: #DCE7EE;
+
+  --text: #111418;
+  --text-secondary: #4B5563;
+  --text-muted: #5F6773;
+  --border: #E5E7EB;
+  --border-strong: #6B7280;
+
+  --primary: #10B981;
+  --primary-hover: #0EA371;
+  --on-primary: #052E22;
+  --primary-soft: rgba(16, 185, 129, 0.10);
+
+  --ac: #1D4ED8;
+  --dc: #92400E;
+  --focus: #047857;
+
+  --shadow-float: 0 6px 20px rgba(17, 20, 24, 0.10);
+  --shadow-sheet: 0 -12px 40px rgba(17, 20, 24, 0.12);
+  --scrim: rgba(17, 20, 24, 0.32);
+}
+
+:root {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --page-x-mobile: 24px;
+  --page-x-desktop: 32px;
+  --section-gap: 24px;
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-sheet: 28px;
+  --radius-pill: 999px;
+
+  --touch-min: 44px;
+  --control-lg: 56px;
+  --cta-height: 60px;
+
+  --dur-press: 120ms;
+  --dur-fast: 200ms;
+  --dur-sheet: 340ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:root, [data-theme="dark"] {
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, 0.12);
+  --bad: #FCA5A5;
+  --bad-soft: rgba(248, 113, 113, 0.14);
+  --bad-line: rgba(248, 113, 113, 0.45);
+}
+[data-theme="light"] {
+  --ok: #065F46;
+  --ok-soft: rgba(4, 120, 87, 0.09);
+  --bad: #B91C1C;
+  --bad-soft: rgba(185, 28, 28, 0.08);
+  --bad-line: rgba(185, 28, 28, 0.35);
+}
