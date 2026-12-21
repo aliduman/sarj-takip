@@ -2,7 +2,18 @@
 
 EPDK verisi ve Supabase ile Türkiye EV şarj istasyonu harita ve marka uyumluluk prototipi.
 
-Bu depo şu an **backend** kapsamını içerir: PostGIS şeması, RLS, topluluk RPC'leri, EPDK senkronizasyonu ve birim testler.
+Bu depo EPDK + Supabase backend'ini ve onaylı v2.2 sade web prototipini içerir: 6 ekranlı mobil öncelikli arayüz, MapLibre harita, demo ve canlı Supabase modları.
+
+## Frontend
+
+```bash
+npm install
+npm run dev      # yerel geliştirme
+npm run build    # çıktı: dist/
+npm test
+```
+
+`VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` tanımlıysa uygulama Supabase Auth ve mevcut RPC'lerle çalışır. Değişkenler boşsa Kadıköy çevresi örnek istasyonlar ve topluluk şarj kayıtlarıyla demo modu açılır.
 
 ## Deploy notu
 

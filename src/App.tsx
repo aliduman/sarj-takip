@@ -1,0 +1,833 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Icon } from './icons';
+import { MapView } from './components/MapView';
+import {
+  addCheckin,
+  bootstrapSession,
+  getHistory,
+  getSpendingSummary,
+  getStationDetail,
+  getVehicles,
+  listStationsInBounds,
+  saveVehicle,
+  searchStations,
+  usingDemo,
+} from './lib/api';
+import { BATTERY_OPTIONS, SOCKET_OPTIONS, VEHICLE_CATALOG } from './lib/demo-data.mjs';
+import { filterStationCheckins, isOwnVehicle, PERIODS } from './lib/filters.mjs';
+import {
+  connectorKind,
+  connectorLabel,
+  formatChargeTime,
+  formatDistance,
+  formatNumber,
+  mapsLinks,
+  socketSummary,
+} from './lib/format.mjs';
+import { DEFAULT_ORIGIN, sortByDistance } from './lib/geo.mjs';
+import type { Checkin, Overlay, SpendingSummary, Station, Theme, Vehicle } from './lib/types';
+
+const THEME_KEY = 'sarj-takip-theme';
+
+function brandInitial(brand: string) {
+  return (brand || '?').trim().charAt(0).toLocaleUpperCase('tr');
+}
+
+function preferredConnector(vehicle: Vehicle | null) {
+  const sockets = vehicle?.sockets || '';
+  if (sockets === 'AC Type 2') return 'AC_TYPE2';
+  return 'DC_CCS';
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  });
+  const [ready, setReady] = useState(false);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [stations, setStations] = useState<Station[]>([]);
+  const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
+  const [locateNonce, setLocateNonce] = useState(0);
+  const [view, setView] = useState<'map' | 'history'>('map');
+  const [overlay, setOverlay] = useState<Overlay>({ type: 'none' });
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [addingVehicle, setAddingVehicle] = useState(false);
+  const [history, setHistory] = useState<Checkin[]>([]);
+  const [summaries, setSummaries] = useState<SpendingSummary[]>([]);
+  const [stationDetail, setStationDetail] = useState<{ station: Station; checkins: Checkin[] } | null>(null);
+  const [period, setPeriod] = useState('month');
+  const [brandQuery, setBrandQuery] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Station[]>([]);
+  const [navOpen, setNavOpen] = useState(false);
+  const [error, setError] = useState('');
+
+  const [brand, setBrand] = useState('Togg');
+  const [model, setModel] = useState('T10X');
+  const [battery, setBattery] = useState('');
+  const [sockets, setSockets] = useState('DC CCS + AC Type 2');
+
+  const [connector, setConnector] = useState('DC_CCS');
+  const [energy, setEnergy] = useState('');
+  const [price, setPrice] = useState('');
+  const [status, setStatus] = useState<'success' | 'issue'>('success');
+  const [note, setNote] = useState('');
+
+  const primary = vehicles.find((item) => item.isDefault) || vehicles[0] || null;
+  const models = (VEHICLE_CATALOG as Record<string, string[]>)[brand] || [];
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  const refreshUser = useCallback(async () => {
+    const [nextVehicles, nextHistory, nextSummary] = await Promise.all([
+      getVehicles(),
+      getHistory(),
+      getSpendingSummary(),
+    ]);
+    setVehicles(nextVehicles);
+    setHistory(nextHistory);
+    setSummaries(nextSummary);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        await bootstrapSession();
+        await refreshUser();
+        const list = await listStationsInBounds({
+          minLat: 40.95,
+          minLng: 28.95,
+          maxLat: 41.05,
+          maxLng: 29.1,
+        });
+        setStations(list);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Veri yüklenemedi');
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [refreshUser]);
+
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setOrigin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocateNonce((n) => n + 1);
+      },
+      () => undefined,
+      { enableHighAccuracy: true, timeout: 6000 },
+    );
+  }, []);
+
+  const nearby = useMemo(() => {
+    const sorted = sortByDistance(stations, origin) as Station[];
+    const close = sorted.filter((station) => (station.distanceM ?? 0) <= 20000);
+    return (close.length ? close : sorted).slice(0, 12);
+  }, [stations, origin]);
+
+  const selectedStation =
+    overlay.type === 'station' || overlay.type === 'entry' || overlay.type === 'detail' || overlay.type === 'done'
+      ? stations.find((item) => item.stationNo === overlay.stationNo) || stationDetail?.station || null
+      : null;
+
+  async function loadBounds(bounds: { minLat: number; minLng: number; maxLat: number; maxLng: number }) {
+    try {
+      const list = await listStationsInBounds(bounds);
+      setStations((prev) => {
+        const map = new Map(prev.map((item) => [item.stationNo, item]));
+        for (const item of list) map.set(item.stationNo, item);
+        return usingDemo() ? list : [...map.values()];
+      });
+    } catch {
+      /* harita hareketinde sessiz kal */
+    }
+  }
+
+  async function openStation(stationNo: string) {
+    setOverlay({ type: 'station', stationNo });
+    setPeriod('month');
+    setBrandQuery('');
+    setNavOpen(false);
+    try {
+      const detail = await getStationDetail(stationNo);
+      setStationDetail(detail);
+      setOpenId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'İstasyon yüklenemedi');
+    }
+  }
+
+  function startEntry(stationNo: string) {
+    setConnector(preferredConnector(primary));
+    setEnergy('');
+    setPrice('');
+    setStatus('success');
+    setNote('');
+    setOverlay({ type: 'entry', stationNo });
+  }
+
+  async function persistCharge() {
+    if (!selectedStation || !primary) return;
+    const energyKwh = Number(energy);
+    const totalCostTry = Number(price);
+    if (!energyKwh || totalCostTry < 0 || Number.isNaN(totalCostTry)) {
+      setError('kW ve Fiyat (TL) gerekli');
+      return;
+    }
+    try {
+      await addCheckin({
+        stationNo: selectedStation.stationNo,
+        vehicle: primary,
+        connectorType: connector,
+        energyKwh,
+        totalCostTry,
+        status,
+        note,
+      });
+      await refreshUser();
+      setOverlay({ type: 'done', stationNo: selectedStation.stationNo });
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kayıt başarısız');
+    }
+  }
+
+  async function submitVehicle() {
+    if (!brand || !model) return;
+    try {
+      await saveVehicle({
+        id: editingVehicle?.id,
+        brand,
+        model,
+        batteryKwh: battery ? Number(battery) : null,
+        sockets,
+      });
+      await refreshUser();
+      setEditingVehicle(null);
+      setAddingVehicle(false);
+      setView(editingVehicle || addingVehicle ? 'history' : 'map');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Araç kaydedilemedi');
+    }
+  }
+
+  function beginEdit(vehicle?: Vehicle | null) {
+    const current = vehicle || primary;
+    setEditingVehicle(current);
+    setAddingVehicle(!current);
+    setBrand(current?.brand || 'Togg');
+    setModel(current?.model || 'T10X');
+    setBattery(current?.batteryKwh ? String(current.batteryKwh) : '');
+    setSockets(current?.sockets || 'DC CCS + AC Type 2');
+  }
+
+  const filteredCheckins = useMemo(() => {
+    if (!stationDetail) return [];
+    return filterStationCheckins(stationDetail.checkins, { period, query: brandQuery }) as Checkin[];
+  }, [stationDetail, period, brandQuery]);
+
+  const showVehicleForm = ready && (vehicles.length === 0 || editingVehicle || addingVehicle);
+  const summaryFor = (vehicle: Vehicle) =>
+    summaries.find((item) => item.vehicleId === vehicle.id) || {
+      totalEnergyKwh: 0,
+      totalCostTry: 0,
+    };
+
+  if (!ready) {
+    return <div className="app" />;
+  }
+
+  if (showVehicleForm) {
+    return (
+      <div className="app">
+        <div className="screen">
+          <div className="page" style={{ paddingTop: 72 }}>
+            <div className="vehicle-desk">
+              <h1 className="display">Aracını kaydet</h1>
+              <p className="lead">Bir kez kaydet, şarj eklerken tekrar sormayalım.</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 40 }}>
+                <div className="field">
+                  <label htmlFor="brand">Marka</label>
+                  <select
+                    id="brand"
+                    className="select"
+                    value={brand}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setBrand(next);
+                      setModel(((VEHICLE_CATALOG as Record<string, string[]>)[next] || [''])[0]);
+                    }}
+                  >
+                    {Object.keys(VEHICLE_CATALOG).map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="model">Model</label>
+                  <select id="model" className="select" value={model} onChange={(event) => setModel(event.target.value)}>
+                    {models.map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="battery">Batarya kapasitesi</label>
+                  <select id="battery" className="select" value={battery} onChange={(event) => setBattery(event.target.value)}>
+                    <option value="">Seç (isteğe bağlı)</option>
+                    {BATTERY_OPTIONS.map((item: number) => (
+                      <option key={item} value={item}>
+                        {item} kWh
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="sockets">Soket</label>
+                  <select id="sockets" className="select" value={sockets} onChange={(event) => setSockets(event.target.value)}>
+                    {SOCKET_OPTIONS.map((item: string) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {error ? <p className="empty">{error}</p> : null}
+            </div>
+          </div>
+          <div className="page-foot">
+            <div className="vehicle-desk">
+              <button className="btn primary" onClick={submitVehicle}>
+                Devam Et
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'history') {
+    return (
+      <div className="app history-page">
+        <div className="screen">
+          <div className="dtop history-top">
+            <div className="logo" style={{ boxShadow: 'none', background: 'transparent', paddingLeft: 0 }}>
+              <span className="lm">
+                <Icon name="bolt" small />
+              </span>
+              EV Şarj
+            </div>
+            <div className="right">
+              <button className="iconbtn" aria-label="Harita" onClick={() => setView('map')}>
+                <Icon name="pin" />
+              </button>
+            </div>
+          </div>
+          <div className="page" style={{ paddingTop: 64 }}>
+            <div className="history-col">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h1 className="h1">Geçmişim</h1>
+                <button className="iconbtn" aria-label="Harita" onClick={() => setView('map')}>
+                  <Icon name="pin" />
+                </button>
+              </div>
+              {vehicles.map((vehicle) => {
+                const sum = summaryFor(vehicle);
+                return (
+                  <div key={vehicle.id} style={{ marginTop: 24 }}>
+                    <div className="vehicle">
+                      <span className="ic">
+                        <Icon name="car" />
+                      </span>
+                      <span className="main">
+                        <span className="t">
+                          {vehicle.brand} {vehicle.model}
+                        </span>
+                        <span className="s">{(vehicle.sockets || 'DC CCS + AC Type 2').replace(' + ', ' · ')}</span>
+                      </span>
+                      <button className="textlink" style={{ padding: 0 }} onClick={() => beginEdit(vehicle)}>
+                        Düzenle
+                      </button>
+                    </div>
+                    <div className="summary" style={{ marginTop: 16 }}>
+                      <div className="stat">
+                        <div className="v num">
+                          {formatNumber(sum.totalEnergyKwh)} <small>kW</small>
+                        </div>
+                        <div className="k">Toplam kW</div>
+                      </div>
+                      <div className="stat">
+                        <div className="v num">
+                          {formatNumber(sum.totalCostTry)} <small>TL</small>
+                        </div>
+                        <div className="k">Toplam TL</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              <button className="textlink" onClick={() => beginEdit(null)}>
+                Araç ekle
+              </button>
+              <div className="theme-row">
+                <span className="sub">Tema</span>
+                <button className="textlink" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+                  {theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+                </button>
+              </div>
+              <h2 className="h2" style={{ fontSize: 17, margin: '32px 0 4px' }}>
+                Şarj kayıtlarım
+              </h2>
+              {history.length === 0 ? <p className="empty">Henüz şarj kaydın yok.</p> : null}
+              {history.map((record) => (
+                <div className="rec" key={record.id}>
+                  <div className="l1">
+                    <span className="car">{record.stationName}</span>
+                    <span className="time">{formatChargeTime(record.chargedAt)}</span>
+                  </div>
+                  <div className="l2">
+                    <span className={`sock ${connectorKind(record.connectorType)}`}>{connectorLabel(record.connectorType)}</span>
+                    <span className="num">
+                      <b>{formatNumber(record.energyKwh)} kW</b>
+                    </span>
+                    <span className="num">
+                      <b>{formatNumber(record.totalCostTry)} TL</b>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const entryStation = selectedStation;
+
+  return (
+    <div className="app">
+      <div className="screen">
+        <MapView
+          theme={theme}
+          stations={stations}
+          selectedNo={overlay.type === 'station' ? overlay.stationNo : null}
+          origin={origin}
+          onSelect={openStation}
+          onMoveEnd={loadBounds}
+          locateNonce={locateNonce}
+        />
+
+        <div className="map-top">
+          <button className="iconbtn" aria-label="Ara ve filtrele" onClick={() => setOverlay({ type: 'search' })}>
+            <Icon name="search" />
+          </button>
+          <button className="iconbtn" aria-label="Profil ve geçmiş" onClick={() => setView('history')}>
+            <Icon name="user" />
+          </button>
+        </div>
+        <div className="dtop">
+          <div className="logo">
+            <span className="lm">
+              <Icon name="bolt" small />
+            </span>
+            EV Şarj
+          </div>
+          <div className="right">
+            <button className="iconbtn" aria-label="Ara ve filtrele" onClick={() => setOverlay({ type: 'search' })}>
+              <Icon name="search" />
+            </button>
+            <button className="iconbtn" aria-label="Profil ve geçmiş" onClick={() => setView('history')}>
+              <Icon name="user" />
+            </button>
+          </div>
+        </div>
+        <button
+          className="iconbtn locate"
+          aria-label="Konumuma git"
+          onClick={() => {
+            if (!navigator.geolocation) {
+              setLocateNonce((n) => n + 1);
+              return;
+            }
+            navigator.geolocation.getCurrentPosition((pos) => {
+              setOrigin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+              setLocateNonce((n) => n + 1);
+            });
+          }}
+        >
+          <Icon name="locate" />
+        </button>
+        <div className="map-bottom">
+          <button className="btn primary big-map" onClick={() => setOverlay({ type: 'nearby' })}>
+            <Icon name="bolt" />
+            Şarj Ettim
+          </button>
+        </div>
+
+        {overlay.type === 'nearby' || overlay.type === 'search' ? (
+          <>
+            <button className="scrim" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })} />
+            <div className={`sheet ${overlay.type === 'nearby' ? 'near-sheet' : 'search-sheet'}`} role="dialog">
+              <div className="grabber" />
+              <div className="sheet-head">
+                <h2 className="h1" style={{ fontSize: 24 }}>
+                  {overlay.type === 'nearby' ? 'Nerede şarj ettin?' : 'İstasyon ara'}
+                </h2>
+                <p className="lead" style={{ marginTop: 6 }}>
+                  {overlay.type === 'nearby' ? 'Yakınındaki istasyonlar' : 'Ad, marka veya adres'}
+                </p>
+                {overlay.type === 'search' ? (
+                  <label className="srch">
+                    <Icon name="search" small />
+                    <input
+                      value={searchQuery}
+                      placeholder="İstasyon veya marka ara..."
+                      onChange={async (event) => {
+                        const value = event.target.value;
+                        setSearchQuery(value);
+                        setSearchResults(await searchStations(value));
+                      }}
+                    />
+                  </label>
+                ) : null}
+              </div>
+              <div className="sheet-body">
+                <div className="rows">
+                  {(overlay.type === 'nearby' ? nearby : searchResults.length ? searchResults : stations).map((station) => (
+                    <button
+                      className="row"
+                      key={station.stationNo}
+                      onClick={() => {
+                        if (overlay.type === 'search') openStation(station.stationNo);
+                        else startEntry(station.stationNo);
+                      }}
+                    >
+                      <span className="brand-mark">{brandInitial(station.networkBrand)}</span>
+                      <span className="main">
+                        <span className="t">{station.name}</span>
+                        <span className="s">
+                          {station.networkBrand} · {socketSummary(station)}
+                        </span>
+                      </span>
+                      {station.distanceM != null || overlay.type === 'nearby' ? (
+                        <span className="dist num">{formatDistance(station.distanceM ?? 0)}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        {overlay.type === 'station' && stationDetail ? (
+          <div className="sheet station-sheet" role="dialog" aria-label="İstasyon detayı">
+            <div className="grabber" />
+            <div className="sheet-head">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div>
+                  <h2 className="h1" style={{ fontSize: 24 }}>
+                    {stationDetail.station.name}
+                  </h2>
+                  <p className="lead" style={{ marginTop: 6 }}>
+                    {stationDetail.station.networkBrand} · {stationDetail.station.address}
+                  </p>
+                </div>
+                <button className="iconbtn plain" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })}>
+                  <Icon name="close" />
+                </button>
+              </div>
+              <div style={{ marginTop: 20 }}>
+                <button className="btn secondary" style={{ width: '100%' }} onClick={() => setNavOpen((v) => !v)}>
+                  <Icon name="nav" small />
+                  Yol tarifi
+                </button>
+                {navOpen ? (
+                  <div className="nav-choice">
+                    <a className="btn secondary" href={mapsLinks(stationDetail.station).apple} target="_blank" rel="noreferrer">
+                      Apple Maps
+                    </a>
+                    <a className="btn secondary" href={mapsLinks(stationDetail.station).google} target="_blank" rel="noreferrer">
+                      Google Maps
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="sheet-body">
+              <div className="seg4" role="tablist" aria-label="Zaman filtresi">
+                {PERIODS.map((item: { id: string; label: string }) => (
+                  <button
+                    key={item.id}
+                    role="tab"
+                    aria-selected={period === item.id}
+                    onClick={() => setPeriod(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <label className="srch">
+                <Icon name="search" small />
+                <input
+                  type="search"
+                  placeholder="Marka veya model ara..."
+                  aria-label="Marka veya model ara"
+                  value={brandQuery}
+                  onChange={(event) => setBrandQuery(event.target.value)}
+                />
+              </label>
+              <h3 className="h2" style={{ fontSize: 17, margin: '20px 0 4px' }}>
+                Bu istasyondaki şarjlar
+              </h3>
+              <div className="acc-list">
+                {filteredCheckins.length === 0 ? <p className="empty">Bu filtreye uyan şarj kaydı yok.</p> : null}
+                {filteredCheckins.map((record) => {
+                  const open = openId === record.id;
+                  const mine = isOwnVehicle(record, primary);
+                  return (
+                    <div className={`acc${mine ? ' mine' : ''}${open ? ' open' : ''}`} key={record.id}>
+                      <button
+                        className="acc-h"
+                        aria-expanded={open}
+                        onClick={() => setOpenId(open ? null : record.id)}
+                      >
+                        <span className="acc-car">
+                          {record.vehicleBrand} {record.vehicleModel}
+                        </span>
+                        <span className="acc-time">{formatChargeTime(record.chargedAt)}</span>
+                        <span className={`status ${record.status === 'issue' ? 'bad' : 'ok'}`}>
+                          <span className="sd" />
+                          {record.status === 'issue' ? 'Sorun yaşadı' : 'Sorunsuz'}
+                        </span>
+                        <svg className="i sm chev" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {open ? (
+                        <div className="acc-b">
+                          <div className="acc-in">
+                            <div className="l2">
+                              <span className={`sock ${connectorKind(record.connectorType)}`}>
+                                {connectorLabel(record.connectorType)}
+                              </span>
+                              <span className="num">
+                                <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kW` : '—'}</b>
+                              </span>
+                              <span className="num">
+                                <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
+                              </span>
+                            </div>
+                            {record.note ? (
+                              <div className={`note${record.status === 'issue' ? ' issue' : ''}`}>“{record.note}”</div>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="sheet-foot">
+              <button className="btn primary" onClick={() => startEntry(stationDetail.station.stationNo)}>
+                Burada Şarj Ettim
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {overlay.type === 'entry' && entryStation ? (
+          <>
+            <div className="scrim" />
+            <div className="center-card" role="dialog" aria-label="Şarj bilgisi">
+              <div style={{ padding: '12px 24px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+                  <button className="iconbtn plain" aria-label="Geri" onClick={() => setOverlay({ type: 'nearby' })}>
+                    <Icon name="back" />
+                  </button>
+                  <button className="iconbtn plain" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })}>
+                    <Icon name="close" />
+                  </button>
+                </div>
+                <h1 className="h1">Şarj bilgisi</h1>
+                <p className="lead" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <Icon name="pin" small />
+                  {entryStation.networkBrand} · {entryStation.name}
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 28, marginTop: 36 }}>
+                  <div className="field">
+                    <span className="label">Soket</span>
+                    <div className="socket-pick">
+                      <button
+                        className="socket-opt dc"
+                        aria-pressed={connector === 'DC_CCS'}
+                        onClick={() => setConnector('DC_CCS')}
+                      >
+                        <span className="top">
+                          <span className="dot" />
+                          DC CCS
+                        </span>
+                      </button>
+                      <button
+                        className="socket-opt ac"
+                        aria-pressed={connector === 'AC_TYPE2'}
+                        onClick={() => setConnector('AC_TYPE2')}
+                      >
+                        <span className="top">
+                          <span className="dot" />
+                          AC Type 2
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="energy">kW</label>
+                    <div className="biginput">
+                      <input
+                        id="energy"
+                        inputMode="decimal"
+                        value={energy}
+                        onChange={(event) => setEnergy(event.target.value)}
+                      />
+                      <span className="unit">kW</span>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="price">Fiyat (TL)</label>
+                    <div className="biginput">
+                      <input
+                        id="price"
+                        inputMode="decimal"
+                        value={price}
+                        onChange={(event) => setPrice(event.target.value)}
+                      />
+                      <span className="unit">TL</span>
+                    </div>
+                  </div>
+                </div>
+                {error ? <p className="empty">{error}</p> : null}
+              </div>
+              <div style={{ padding: '24px 24px 24px' }}>
+                <button className="btn primary" onClick={persistCharge}>
+                  Kaydet
+                </button>
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+                  <button
+                    className="textlink"
+                    onClick={() => {
+                      if (!Number(energy) || price === '' || Number.isNaN(Number(price))) {
+                        setError('kW ve Fiyat (TL) gerekli');
+                        return;
+                      }
+                      setError('');
+                      setOverlay({ type: 'detail', stationNo: entryStation.stationNo });
+                    }}
+                  >
+                    + Detay ekle (isteğe bağlı)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        {overlay.type === 'detail' && entryStation ? (
+          <div className="screen" style={{ background: 'var(--bg)', zIndex: 6 }} role="dialog" aria-label="Detay ekle">
+            <div className="page" style={{ paddingTop: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+                <button
+                  className="iconbtn plain"
+                  aria-label="Geri"
+                  onClick={() => setOverlay({ type: 'entry', stationNo: entryStation.stationNo })}
+                >
+                  <Icon name="back" />
+                </button>
+                <button className="iconbtn plain" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })}>
+                  <Icon name="close" />
+                </button>
+              </div>
+              <h1 className="h1">Detay ekle</h1>
+              <p className="lead">İsteğe bağlı. Boş bırakabilirsin.</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 28, marginTop: 36 }}>
+                <div className="field">
+                  <span className="label">Şarj nasıl geçti?</span>
+                  <div className="socket-pick">
+                    <button
+                      className="socket-opt"
+                      style={{ minHeight: 64 }}
+                      aria-pressed={status === 'success'}
+                      onClick={() => setStatus('success')}
+                    >
+                      Sorunsuz
+                    </button>
+                    <button
+                      className="socket-opt"
+                      style={{ minHeight: 64 }}
+                      aria-pressed={status === 'issue'}
+                      onClick={() => setStatus('issue')}
+                    >
+                      Sorun yaşadım
+                    </button>
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="note">Not</label>
+                  <div className="biginput note-box">
+                    <textarea
+                      id="note"
+                      placeholder="Ör. 2. soket çalışmıyordu"
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="page-foot">
+              <button className="btn primary" onClick={persistCharge}>
+                Kaydet
+              </button>
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+                <button className="textlink" onClick={persistCharge}>
+                  Atla
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {overlay.type === 'done' && entryStation ? (
+          <div className="screen" style={{ background: 'var(--bg)', zIndex: 6 }} role="dialog" aria-label="Kaydedildi">
+            <div className="done">
+              <div className="circle">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m5 12.5 4.5 4.5L19 7.5" />
+                </svg>
+              </div>
+              <h1 className="h1">Kaydedildi</h1>
+              <p className="lead">
+                {entryStation.networkBrand} · {entryStation.name}
+                <br />
+                {connectorLabel(connector)} · {energy} kW · {price} TL
+              </p>
+            </div>
+            <div className="page-foot">
+              <button className="btn primary" onClick={() => setOverlay({ type: 'none' })}>
+                Haritaya dön
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
