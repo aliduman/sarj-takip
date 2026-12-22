@@ -17,6 +17,7 @@ import {
 import { BATTERY_OPTIONS, SOCKET_OPTIONS, VEHICLE_CATALOG } from './lib/demo-data.mjs';
 import {
   CURRENT_FILTERS,
+  chargeDayKey,
   filterCheckinsByDateRange,
   filterStationCheckins,
   filterStationsByCurrent,
@@ -332,6 +333,15 @@ export default function App() {
     return groupCheckinsByDay(filtered) as Array<{ day: string; label: string; records: Checkin[] }>;
   }, [history, historyFrom, historyTo]);
 
+  const historyRecordDays = useMemo(() => {
+    const days = new Set<string>();
+    for (const record of history) {
+      const day = chargeDayKey(record.chargedAt);
+      if (day) days.add(day);
+    }
+    return days;
+  }, [history]);
+
   const showVehicleForm = ready && (vehicles.length === 0 || editingVehicle || addingVehicle);
   const summaryFor = (vehicle: Vehicle) =>
     summaries.find((item) => item.vehicleId === vehicle.id) || {
@@ -487,6 +497,7 @@ export default function App() {
               <HistoryCalendar
                 from={historyFrom}
                 to={historyTo}
+                recordDays={historyRecordDays}
                 onChange={({ from, to }) => {
                   setHistoryFrom(from);
                   setHistoryTo(to);
