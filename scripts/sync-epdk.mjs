@@ -5,6 +5,8 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
@@ -12,6 +14,17 @@ import { chunkArray, normalizeSnapshot } from './lib/epdk-parse.mjs';
 
 const DEFAULT_EPDK_URL = 'https://apigateway.epdk.gov.tr/sarjIstasyonlari/';
 const DEFAULT_BATCH_SIZE = 750;
+const EPDK_ERROR_BODY_LIMIT = 300;
+
+// Swagger: GET /sarjIstasyonlari/ gövdesi zorunlu JSON filtredir. "?" tüm kayıtları ister.
+export const EPDK_LIST_FILTER = {
+  lisansNo: '?',
+  sarjIstasyonuNo: '?',
+  markaAdi: '?',
+  yesilSarjIstasyonuMu: '?',
+  sarjIstasyonuAdi: '?',
+  hizmetSekli: '?',
+};
 
 export function parseArgs(argv) {
   const args = {
@@ -44,22 +57,67 @@ export function resolveSource(args, env = process.env) {
   return { type: 'remote', url: env.EPDK_API_URL || DEFAULT_EPDK_URL };
 }
 
+export function buildEpdkListRequest(url) {
+  return {
+    url,
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(EPDK_LIST_FILTER),
+  };
+}
+
+export function formatEpdkHttpError(status, bodyText) {
+  const snippet = String(bodyText ?? '').replace(/\s+/g, ' ').trim().slice(0, EPDK_ERROR_BODY_LIMIT);
+  return snippet
+    ? `EPDK isteği başarısız: HTTP ${status}: ${snippet}`
+    : `EPDK isteği başarısız: HTTP ${status}`;
+}
+
+// Node fetch GET/HEAD ile gövde göndermez; EPDK Swagger ise GET + JSON body ister.
+function requestEpdkJson(request) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(request.url);
+    const transport = target.protocol === 'https:' ? https : http;
+    const req = transport.request(
+      target,
+      {
+        method: request.method,
+        headers: {
+          ...request.headers,
+          'Content-Length': Buffer.byteLength(request.body),
+        },
+      },
+      (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(request.body);
+  });
+}
+
 async function loadPayload(source) {
   if (source.type === 'file') {
     const raw = await readFile(path.resolve(source.path), 'utf8');
     return JSON.parse(raw);
   }
 
-  const response = await fetch(source.url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
-
-  if (!response.ok) {
-    throw new Error(`EPDK isteği başarısız: HTTP ${response.status}`);
+  const response = await requestEpdkJson(buildEpdkListRequest(source.url));
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(formatEpdkHttpError(response.status, response.text));
   }
 
-  return response.json();
+  return JSON.parse(response.text);
 }
 
 function requireEnv(name) {
