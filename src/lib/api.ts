@@ -1,6 +1,7 @@
 import { createDemoStore } from './demo-store.mjs';
+import { searchStationsByQuery } from './filters.mjs';
 import { isLiveMode, supabase } from './supabase';
-import type { Checkin, SpendingSummary, Station, Vehicle } from './types';
+import type { Checkin, SpendingSummary, Station, StationSocket, Vehicle } from './types';
 
 const demo = createDemoStore();
 const SOCKET_KEY = 'sarj-takip-vehicle-sockets';
@@ -19,7 +20,17 @@ function writeSocket(id: string, sockets: string) {
   localStorage.setItem(SOCKET_KEY, JSON.stringify(all));
 }
 
+function mapSocket(row: Record<string, unknown>): StationSocket {
+  return {
+    socketNo: String(row.socket_no ?? row.socketNo ?? ''),
+    socketType: String(row.socket_type ?? row.socketType ?? ''),
+    connectorType: String(row.connector_type ?? row.connectorType ?? ''),
+    powerKw: row.power_kw == null && row.powerKw == null ? null : Number(row.power_kw ?? row.powerKw),
+  };
+}
+
 function mapStation(row: Record<string, unknown>): Station {
+  const sockets = Array.isArray(row.sockets) ? (row.sockets as Record<string, unknown>[]).map(mapSocket) : undefined;
   return {
     stationNo: String(row.station_no ?? row.stationNo),
     name: String(row.name ?? ''),
@@ -29,6 +40,10 @@ function mapStation(row: Record<string, unknown>): Station {
     lng: Number(row.lng),
     hasAc: Boolean(row.has_ac ?? row.hasAc),
     hasDc: Boolean(row.has_dc ?? row.hasDc),
+    acSocketCount: Number(row.ac_socket_count ?? row.acSocketCount ?? 0),
+    dcSocketCount: Number(row.dc_socket_count ?? row.dcSocketCount ?? 0),
+    maxPowerKw: row.max_power_kw == null && row.maxPowerKw == null ? null : Number(row.max_power_kw ?? row.maxPowerKw),
+    sockets,
     serviceType: String(row.service_type ?? row.serviceType ?? ''),
   };
 }
@@ -77,15 +92,15 @@ export async function searchStations(query: string): Promise<Station[]> {
   const q = query.trim();
   let request = supabase
     .from('stations')
-    .select('station_no,name,network_brand,address,lat,lng,has_ac,has_dc,service_type')
+    .select('station_no,name,network_brand,address,lat,lng,has_ac,has_dc,ac_socket_count,dc_socket_count,max_power_kw,service_type')
     .eq('is_active', true)
-    .limit(40);
+    .limit(200);
   if (q) {
     request = request.or(`name.ilike.%${q}%,network_brand.ilike.%${q}%,address.ilike.%${q}%`);
   }
   const { data, error } = await request;
   if (error) throw error;
-  return ((data as Record<string, unknown>[]) || []).map(mapStation);
+  return searchStationsByQuery(((data as Record<string, unknown>[]) || []).map(mapStation), q) as Station[];
 }
 
 export async function getStationDetail(stationNo: string): Promise<{ station: Station; checkins: Checkin[] } | null> {
@@ -101,6 +116,7 @@ export async function getStationDetail(stationNo: string): Promise<{ station: St
   if (!data) return null;
   const payload = data as {
     station: Record<string, unknown>;
+    sockets?: Array<Record<string, unknown>>;
     recent_checkins?: Array<Record<string, unknown>>;
   };
   await supabase.rpc('get_station_brand_stats', { p_station_no: stationNo });
@@ -115,6 +131,7 @@ export async function getStationDetail(stationNo: string): Promise<{ station: St
     totalCostTry: row.total_cost_try == null ? null : Number(row.total_cost_try),
     status: row.status === 'issue' ? 'issue' : 'success',
     note: String(row.note || ''),
+    issueTags: Array.isArray(row.issue_tags) ? (row.issue_tags as string[]) : [],
     chargedAt: String(row.charged_at || new Date().toISOString()),
   })) as Checkin[];
 
@@ -123,7 +140,7 @@ export async function getStationDetail(stationNo: string): Promise<{ station: St
   if (session) {
     const ownRes = await supabase
       .from('charge_checkins')
-      .select('id,station_no,vehicle_id,vehicle_brand,vehicle_model,connector_type,socket_type,energy_kwh,total_cost_try,status,note,charged_at')
+      .select('id,station_no,vehicle_id,vehicle_brand,vehicle_model,connector_type,socket_type,energy_kwh,total_cost_try,status,issue_tags,note,charged_at')
       .eq('station_no', stationNo)
       .order('charged_at', { ascending: false });
     own = ((ownRes.data as Record<string, unknown>[]) || []).map((row) => ({
@@ -137,6 +154,7 @@ export async function getStationDetail(stationNo: string): Promise<{ station: St
       totalCostTry: row.total_cost_try == null ? null : Number(row.total_cost_try),
       status: row.status === 'issue' ? 'issue' : 'success',
       note: String(row.note || ''),
+      issueTags: Array.isArray(row.issue_tags) ? (row.issue_tags as string[]) : [],
       chargedAt: String(row.charged_at),
       mine: true,
     }));
@@ -153,7 +171,9 @@ export async function getStationDetail(stationNo: string): Promise<{ station: St
     if (!dup) merged.push(item);
   }
   merged.sort((a, b) => new Date(b.chargedAt).getTime() - new Date(a.chargedAt).getTime());
-  return { station: mapStation(payload.station), checkins: merged };
+  const station = mapStation(payload.station);
+  station.sockets = (payload.sockets || []).map(mapSocket);
+  return { station, checkins: merged };
 }
 
 export async function getVehicles(): Promise<Vehicle[]> {
@@ -228,9 +248,10 @@ export async function addCheckin(input: {
   stationNo: string;
   vehicle: Vehicle;
   connectorType: string;
-  energyKwh: number;
-  totalCostTry: number;
+  energyKwh: number | null;
+  totalCostTry: number | null;
   status: 'success' | 'issue';
+  issueTags?: string[];
   note: string;
 }): Promise<void> {
   if (!supabase) {
@@ -241,6 +262,7 @@ export async function addCheckin(input: {
       energyKwh: input.energyKwh,
       totalCostTry: input.totalCostTry,
       status: input.status,
+      issueTags: input.issueTags || [],
       note: input.note,
     });
     return;
@@ -255,6 +277,7 @@ export async function addCheckin(input: {
     vehicle_model: input.vehicle.model,
     connector_type: input.connectorType,
     status: input.status,
+    issue_tags: input.issueTags || [],
     energy_kwh: input.energyKwh,
     total_cost_try: input.totalCostTry,
     note: input.note || null,
@@ -267,7 +290,7 @@ export async function getHistory(): Promise<Checkin[]> {
   await ensureSession();
   const { data, error } = await supabase
     .from('charge_checkins')
-    .select('id,station_no,vehicle_id,vehicle_brand,vehicle_model,connector_type,socket_type,energy_kwh,total_cost_try,status,note,charged_at,stations(name,network_brand)')
+    .select('id,station_no,vehicle_id,vehicle_brand,vehicle_model,connector_type,socket_type,energy_kwh,total_cost_try,status,issue_tags,note,charged_at,stations(name,network_brand)')
     .order('charged_at', { ascending: false });
   if (error) throw error;
   return ((data as Array<Record<string, unknown>>) || []).map((row) => {
@@ -282,6 +305,7 @@ export async function getHistory(): Promise<Checkin[]> {
       energyKwh: row.energy_kwh == null ? null : Number(row.energy_kwh),
       totalCostTry: row.total_cost_try == null ? null : Number(row.total_cost_try),
       status: row.status === 'issue' ? 'issue' : 'success',
+      issueTags: Array.isArray(row.issue_tags) ? (row.issue_tags as string[]) : [],
       note: String(row.note || ''),
       chargedAt: String(row.charged_at),
       stationName: String(station.name || row.station_no),

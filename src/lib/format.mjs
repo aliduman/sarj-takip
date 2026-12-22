@@ -120,7 +120,122 @@ export function formatNumber(value) {
   return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(n);
 }
 
+export function normalizeConnectorType(value) {
+  const raw = String(value || '').toUpperCase();
+  if (raw.includes('CHADEMO')) return 'DC_CHADEMO';
+  if (raw.includes('TYPE2') || raw === 'AC' || raw.startsWith('AC')) return 'AC_TYPE2';
+  if (raw.includes('CCS') || raw === 'DC' || raw.startsWith('DC')) return 'DC_CCS';
+  return '';
+}
+
+function stationConnectorTypes(station) {
+  const fromSockets = (station?.sockets || [])
+    .map((socket) => normalizeConnectorType(socket.connectorType || socket.connector_type || socket.socketType || socket.socket_type))
+    .filter(Boolean);
+  if (fromSockets.length) return [...new Set(fromSockets)];
+  const types = [];
+  if (station?.hasDc || station?.has_dc) types.push('DC_CCS');
+  if (station?.hasAc || station?.has_ac) types.push('AC_TYPE2');
+  return types;
+}
+
+function vehiclePreferredConnector(vehicle) {
+  const sockets = vehicle?.sockets || '';
+  if (sockets === 'AC Type 2') return 'AC_TYPE2';
+  return 'DC_CCS';
+}
+
+export function defaultConnectorForStation(station, vehicle) {
+  const available = stationConnectorTypes(station);
+  if (!available.length) return vehiclePreferredConnector(vehicle);
+  if (available.length === 1) return available[0];
+  const preferred = vehiclePreferredConnector(vehicle);
+  if (available.includes(preferred)) return preferred;
+  if (available.includes('DC_CCS')) return 'DC_CCS';
+  if (available.includes('DC_CHADEMO')) return 'DC_CHADEMO';
+  return available[0];
+}
+
+export function formatCalendarDate(ymd) {
+  if (!ymd) return '';
+  const [year, month, day] = String(ymd).split('-');
+  return `${Number(day)} ${MONTHS_TR[Number(month) - 1]} ${year}`;
+}
+
+export function formatCalendarRange(from, to) {
+  if (!from && !to) return '';
+  const start = from || to;
+  const end = to || from;
+  const min = start <= end ? start : end;
+  const max = start <= end ? end : start;
+  if (min === max) return formatCalendarDate(min);
+  return `${formatCalendarDate(min)} – ${formatCalendarDate(max)}`;
+}
+
+export function groupStationSockets(station) {
+  const sockets = station?.sockets || [];
+  if (sockets.length) {
+    const groups = [];
+    const index = new Map();
+    for (const socket of sockets) {
+      const connectorType = normalizeConnectorType(socket.connectorType || socket.connector_type || socket.socketType || socket.socket_type) || 'DC_CCS';
+      const powerKw = socket.powerKw ?? socket.power_kw ?? null;
+      const key = `${connectorType}:${powerKw ?? ''}`;
+      if (!index.has(key)) {
+        const group = {
+          connectorType,
+          kind: connectorKind(connectorType),
+          powerKw: powerKw == null ? null : Number(powerKw),
+          count: 0,
+          label: '',
+        };
+        index.set(key, group);
+        groups.push(group);
+      }
+      index.get(key).count += 1;
+    }
+    return groups.map((group) => {
+      const power = group.powerKw == null ? '' : ` · ${formatNumber(group.powerKw)} kW`;
+      return {
+        ...group,
+        label: `${connectorLabel(group.connectorType)}${power} · ${group.count} soket`,
+      };
+    });
+  }
+
+  const fallback = [];
+  const dcCount = Number(station?.dcSocketCount ?? station?.dc_socket_count ?? 0);
+  const acCount = Number(station?.acSocketCount ?? station?.ac_socket_count ?? 0);
+  const maxPower = station?.maxPowerKw ?? station?.max_power_kw ?? null;
+  if (station?.hasDc || station?.has_dc || dcCount) {
+    const count = dcCount || 1;
+    const power = maxPower == null ? '' : ` · ${formatNumber(maxPower)} kW`;
+    fallback.push({
+      connectorType: 'DC_CCS',
+      kind: 'dc',
+      powerKw: maxPower == null ? null : Number(maxPower),
+      count,
+      label: `DC CCS${power} · ${count} soket`,
+    });
+  }
+  if (station?.hasAc || station?.has_ac || acCount) {
+    const count = acCount || 1;
+    fallback.push({
+      connectorType: 'AC_TYPE2',
+      kind: 'ac',
+      powerKw: null,
+      count,
+      label: `AC Type 2 · ${count} soket`,
+    });
+  }
+  return fallback;
+}
+
 export function socketSummary(station) {
+  const grouped = groupStationSockets(station);
+  if (grouped.length) {
+    return grouped.map((item) => connectorLabel(item.connectorType)).filter((label, index, all) => all.indexOf(label) === index).join(' · ');
+  }
   const parts = [];
   if (station?.hasDc || station?.has_dc) parts.push('DC CCS');
   if (station?.hasAc || station?.has_ac) parts.push('AC Type 2');
