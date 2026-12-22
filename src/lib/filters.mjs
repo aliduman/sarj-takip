@@ -113,6 +113,75 @@ export function isOwnVehicle(record, vehicle) {
   return normalizeQuery(record.vehicleModel) === normalizeQuery(vehicle.model);
 }
 
+export function foldSearchText(value) {
+  return String(value || '')
+    .trim()
+    .toLocaleLowerCase('tr')
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c');
+}
+
+function searchWords(value) {
+  return foldSearchText(value)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function wordStartsWith(value, query) {
+  return searchWords(value).some((word) => word.startsWith(query));
+}
+
+export function stationSearchScore(station, query) {
+  const q = foldSearchText(query);
+  if (!q) return 1;
+  const brand = station?.networkBrand || station?.network_brand || '';
+  const name = station?.name || '';
+  const address = station?.address || '';
+  const foldedBrand = foldSearchText(brand);
+  if (foldedBrand === q || foldedBrand.startsWith(q) || wordStartsWith(brand, q)) return 100;
+  if (foldSearchText(name).startsWith(q) || wordStartsWith(name, q)) return 50;
+  if (wordStartsWith(address, q)) return 20;
+  return 0;
+}
+
+export function searchStationsByQuery(stations, query) {
+  const list = stations || [];
+  const q = foldSearchText(query);
+  if (!q) return [...list];
+  return list
+    .map((station, index) => ({ station, index, score: stationSearchScore(station, q) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((item) => item.station);
+}
+
+export function defaultDetailCurrent() {
+  return 'all';
+}
+
+export function summarizeBrandCheckins(records) {
+  const groups = new Map();
+  for (const record of records || []) {
+    const brand = record.vehicleBrand || 'Diğer';
+    if (!groups.has(brand)) groups.set(brand, { brand, success: 0, issue: 0 });
+    const row = groups.get(brand);
+    if (record.status === 'issue') row.issue += 1;
+    else row.success += 1;
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.success + b.issue - (a.success + a.issue) || a.brand.localeCompare(b.brand, 'tr'))
+    .map((row) => {
+      const parts = [];
+      if (row.success) parts.push(`${row.success} sorunsuz`);
+      if (row.issue) parts.push(`${row.issue} sorun`);
+      return { ...row, label: `${row.brand}: ${parts.join(', ')}` };
+    });
+}
+
 export function filterStationCheckins(records, { period = 'month', query = '', now = new Date() } = {}) {
   const start = periodStart(period, now);
   return (records || []).filter((record) => {

@@ -1,5 +1,12 @@
 export type Theme = 'dark' | 'light';
 
+export type StationSocket = {
+  socketNo?: string;
+  socketType?: string;
+  connectorType: string;
+  powerKw?: number | null;
+};
+
 export type Station = {
   stationNo: string;
   name: string;
@@ -9,6 +16,10 @@ export type Station = {
   lng: number;
   hasAc: boolean;
   hasDc: boolean;
+  acSocketCount?: number;
+  dcSocketCount?: number;
+  maxPowerKw?: number | null;
+  sockets?: StationSocket[];
   serviceType?: string;
   distanceM?: number;
 };
@@ -32,6 +43,7 @@ export type Checkin = {
   energyKwh: number | null;
   totalCostTry: number | null;
   status: 'success' | 'issue';
+  issueTags?: string[];
   note: string;
   chargedAt: string;
   mine?: boolean;
@@ -54,7 +66,7 @@ export type Overlay =
   | { type: 'none' }
   | { type: 'search' }
   | { type: 'nearby' }
-  | { type: 'station'; stationNo: string; current?: 'ac' | 'dc' }
+  | { type: 'station'; stationNo: string; current?: 'all' | 'ac' | 'dc' }
   | { type: 'entry'; stationNo: string }
   | { type: 'detail'; stationNo: string }
   | { type: 'done'; stationNo: string };

@@ -1,4 +1,5 @@
 import { DEMO_STATIONS, createSeedCheckins } from './demo-data.mjs';
+import { searchStationsByQuery } from './filters.mjs';
 
 const STORAGE_KEY = 'sarj-takip-demo-v22';
 
@@ -102,9 +103,10 @@ export function createDemoStore(storage = globalThis.localStorage) {
         vehicleBrand: vehicle?.brand || input.vehicleBrand,
         vehicleModel: vehicle?.model || input.vehicleModel,
         connectorType: input.connectorType,
-        energyKwh: Number(input.energyKwh),
-        totalCostTry: Number(input.totalCostTry),
+        energyKwh: input.energyKwh == null || input.energyKwh === '' ? null : Number(input.energyKwh),
+        totalCostTry: input.totalCostTry == null || input.totalCostTry === '' ? null : Number(input.totalCostTry),
         status: input.status === 'issue' ? 'issue' : 'success',
+        issueTags: input.issueTags || [],
         note: input.note || '',
         chargedAt: new Date().toISOString(),
         mine: true,
@@ -134,21 +136,14 @@ export function createDemoStore(storage = globalThis.localStorage) {
           vehicleId: vehicle.id,
           brand: vehicle.brand,
           model: vehicle.model,
-          totalEnergyKwh: rows.reduce((sum, row) => sum + (Number(row.energyKwh) || 0), 0),
-          totalCostTry: rows.reduce((sum, row) => sum + (Number(row.totalCostTry) || 0), 0),
+          totalEnergyKwh: rows.reduce((sum, row) => sum + (row.energyKwh == null ? 0 : Number(row.energyKwh) || 0), 0),
+          totalCostTry: rows.reduce((sum, row) => sum + (row.totalCostTry == null ? 0 : Number(row.totalCostTry) || 0), 0),
           checkinCount: rows.length,
         };
       });
     },
     searchStations(query) {
-      const q = String(query || '')
-        .trim()
-        .toLocaleLowerCase('tr');
-      const stations = this.listStations();
-      if (!q) return stations;
-      return stations.filter((station) =>
-        `${station.name} ${station.networkBrand} ${station.address}`.toLocaleLowerCase('tr').includes(q),
-      );
+      return searchStationsByQuery(this.listStations(), query);
     },
   };
 }

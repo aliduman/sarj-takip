@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { formatDayHeading } from '../lib/filters.mjs';
+import { formatCalendarRange } from '../lib/format.mjs';
 import { Icon } from '../icons';
 
 const WEEKDAYS = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
@@ -72,7 +73,7 @@ function CalendarGrid({
     ? 'Tek gün veya aralık seç'
     : from === to
       ? 'Aralık için ikinci günü seç'
-      : `${formatDayHeading(from)} – ${formatDayHeading(to)}`;
+      : formatCalendarRange(from, to);
 
   return (
     <div className="history-cal">
@@ -174,7 +175,7 @@ export function HistoryCalendar({ from, to, onChange, recordDays }: Props) {
     !from && !to
       ? 'Tüm tarihler'
       : from && to && from !== to
-        ? `${formatDayHeading(from)} – ${formatDayHeading(to)}`
+        ? formatCalendarRange(from, to)
         : formatDayHeading(from || to);
 
   return (
