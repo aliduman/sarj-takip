@@ -128,6 +128,41 @@ export function createDemoStore(storage = globalThis.localStorage) {
         })
         .sort((a, b) => new Date(b.chargedAt) - new Date(a.chargedAt));
     },
+    updateCheckin(id, input) {
+      const state = read();
+      const index = state.myCheckins.findIndex((item) => item.id === id);
+      if (index < 0) throw new Error('Kayıt bulunamadı');
+      const current = state.myCheckins[index];
+      const next = {
+        ...current,
+        connectorType: input.connectorType || current.connectorType,
+        energyKwh: input.energyKwh == null || input.energyKwh === '' ? null : Number(input.energyKwh),
+        totalCostTry: input.totalCostTry == null || input.totalCostTry === '' ? null : Number(input.totalCostTry),
+        status: input.status === 'issue' ? 'issue' : 'success',
+        issueTags: input.issueTags || [],
+        note: input.note || '',
+        mine: true,
+      };
+      state.myCheckins[index] = next;
+      write(state);
+      return next;
+    },
+    deleteCheckin(id) {
+      const state = read();
+      const index = state.myCheckins.findIndex((item) => item.id === id);
+      if (index < 0) throw new Error('Kayıt bulunamadı');
+      const [removed] = state.myCheckins.splice(index, 1);
+      write(state);
+      return removed;
+    },
+    restoreCheckin(record) {
+      if (!record?.id) throw new Error('Kayıt bulunamadı');
+      const state = read();
+      if (state.myCheckins.some((item) => item.id === record.id)) return record;
+      state.myCheckins.unshift({ ...record, mine: true });
+      write(state);
+      return record;
+    },
     getSpendingSummary() {
       const state = read();
       return state.vehicles.map((vehicle) => {

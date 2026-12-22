@@ -1,4 +1,5 @@
 import { parseTryAmount } from './format.mjs';
+import { formatTryMoneyPrefill } from './try-money.mjs';
 
 export const ISSUE_REASONS = [
   { id: 'ariza', label: 'Arıza' },
@@ -52,4 +53,42 @@ export function composeIssueNote(reasonId, note) {
   if (reason && text) return `${reason.label}. ${text}`;
   if (reason) return reason.label;
   return text;
+}
+
+function energyPrefill(value) {
+  if (value == null || value === '') return '';
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '';
+  return String(amount).replace('.', ',');
+}
+
+/**
+ * Kayıtlı şarjı düzenleme formuna doldurur. Fiyat TryMoney maskesiyle döner.
+ * @param {Record<string, unknown>} record
+ */
+export function chargeFormFromCheckin(record = {}) {
+  const status = record.status === 'issue' ? 'issue' : 'success';
+  let issueReason = '';
+  let note = String(record.note || '');
+  if (status === 'issue') {
+    const tags = Array.isArray(record.issueTags) ? record.issueTags : [];
+    const tagged = ISSUE_REASONS.find((item) => item.id === tags[0]);
+    const fromNote = ISSUE_REASONS.find(
+      (item) => note === item.label || note.startsWith(`${item.label}. `),
+    );
+    const reason = tagged || fromNote;
+    if (reason) {
+      issueReason = reason.id;
+      if (note === reason.label) note = '';
+      else if (note.startsWith(`${reason.label}. `)) note = note.slice(reason.label.length + 2);
+    }
+  }
+  return {
+    connector: String(record.connectorType || 'DC_CCS'),
+    energy: energyPrefill(record.energyKwh),
+    price: formatTryMoneyPrefill(record.totalCostTry),
+    status,
+    issueReason,
+    note,
+  };
 }
