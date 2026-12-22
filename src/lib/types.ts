@@ -67,6 +67,7 @@ export type Overlay =
   | { type: 'search' }
   | { type: 'nearby' }
   | { type: 'station'; stationNo: string; current?: 'all' | 'ac' | 'dc' }
+  | { type: 'stationHistory'; stationNo: string }
   | { type: 'entry'; stationNo: string }
   | { type: 'detail'; stationNo: string }
   | { type: 'done'; stationNo: string };

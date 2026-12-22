@@ -15,18 +15,31 @@ type Props = {
   origin: { lat: number; lng: number };
   currentFilter?: 'all' | 'ac' | 'dc';
   onSelect: (stationNo: string, current: 'ac' | 'dc' | '') => void;
+  onClearSelection?: () => void;
   onMoveEnd: (bounds: { minLat: number; minLng: number; maxLat: number; maxLng: number }) => void;
   locateNonce: number;
 };
 
-export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveEnd, locateNonce, currentFilter = 'all' }: Props) {
+export function MapView({
+  theme,
+  stations,
+  selectedNo,
+  origin,
+  onSelect,
+  onClearSelection,
+  onMoveEnd,
+  locateNonce,
+  currentFilter = 'all',
+}: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Marker[]>([]);
   const meRef = useRef<Marker | null>(null);
   const onSelectRef = useRef(onSelect);
+  const onClearSelectionRef = useRef(onClearSelection);
   const onMoveEndRef = useRef(onMoveEnd);
   onSelectRef.current = onSelect;
+  onClearSelectionRef.current = onClearSelection;
   onMoveEndRef.current = onMoveEnd;
 
   useEffect(() => {
@@ -50,6 +63,7 @@ export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveE
     };
     map.on('load', emitBounds);
     map.on('moveend', emitBounds);
+    map.on('click', () => onClearSelectionRef.current?.());
     return () => {
       markersRef.current.forEach((marker) => marker.remove());
       meRef.current?.remove();
@@ -71,16 +85,29 @@ export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveE
     if (!map) return;
     markersRef.current.forEach((marker) => marker.remove());
     markersRef.current = stations.map((station) => {
+      const selected = selectedNo === station.stationNo;
+      const wrap = document.createElement('div');
+      wrap.className = `pin-marker${selected ? ' sel' : ''}`;
+      if (selected) {
+        const tip = document.createElement('div');
+        tip.className = 'pin-tip';
+        tip.textContent = station.networkBrand || station.name;
+        wrap.appendChild(tip);
+      }
       const el = document.createElement('button');
       el.type = 'button';
       const kind = pinKind(station, currentFilter);
-      el.className = `pin ${kind}${selectedNo === station.stationNo ? ' sel' : ''}`;
-      el.setAttribute('aria-label', station.name);
+      el.className = `pin ${kind}${selected ? ' sel' : ''}`;
+      el.setAttribute('aria-label', selected ? `${station.networkBrand} · ${station.name}` : station.name);
+      el.setAttribute('aria-pressed', selected ? 'true' : 'false');
       el.addEventListener('click', (event) => {
         event.stopPropagation();
         onSelectRef.current(station.stationNo, kind === 'ac' || kind === 'dc' ? kind : '');
       });
-      return new maplibregl.Marker({ element: el }).setLngLat([station.lng, station.lat]).addTo(map);
+      wrap.appendChild(el);
+      const marker = new maplibregl.Marker({ element: wrap }).setLngLat([station.lng, station.lat]).addTo(map);
+      if (selected) wrap.style.zIndex = '3';
+      return marker;
     });
   }, [stations, selectedNo, theme, currentFilter]);
 

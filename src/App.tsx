@@ -27,8 +27,10 @@ import {
   filterStationCheckins,
   filterStationsByCurrent,
   groupCheckinsByDay,
+  hasMoreStationCheckins,
   isOwnVehicle,
   PERIODS,
+  previewStationCheckins,
   summarizeBrandCheckins,
 } from './lib/filters.mjs';
 import {
@@ -54,6 +56,67 @@ const THEME_KEY = 'sarj-takip-theme';
 
 function brandInitial(brand: string) {
   return (brand || '?').trim().charAt(0).toLocaleUpperCase('tr');
+}
+
+function CheckinAccordionList({
+  records,
+  openId,
+  onToggle,
+  primary,
+  emptyLabel = 'Bu filtreye uyan şarj kaydı yok.',
+}: {
+  records: Checkin[];
+  openId: string | null;
+  onToggle: (id: string | null) => void;
+  primary: Vehicle | null;
+  emptyLabel?: string;
+}) {
+  return (
+    <div className="acc-list">
+      {records.length === 0 ? <p className="empty">{emptyLabel}</p> : null}
+      {records.map((record) => {
+        const open = openId === record.id;
+        const mine = isOwnVehicle(record, primary);
+        return (
+          <div className={`acc${mine ? ' mine' : ''}${open ? ' open' : ''}`} key={record.id}>
+            <button className="acc-h" aria-expanded={open} onClick={() => onToggle(open ? null : record.id)}>
+              <span className="acc-car">
+                {record.vehicleBrand} {record.vehicleModel}
+              </span>
+              <span className="acc-time">{formatChargeTime(record.chargedAt)}</span>
+              <span className={`status ${record.status === 'issue' ? 'bad' : 'ok'}`}>
+                <span className="sd" />
+                {record.status === 'issue' ? 'Sorun yaşadı' : 'Sorunsuz'}
+              </span>
+              <svg className="i sm chev" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            {open ? (
+              <div className="acc-b">
+                <div className="acc-in">
+                  <div className="l2">
+                    <span className={`sock ${connectorKind(record.connectorType)}`}>
+                      {connectorLabel(record.connectorType)}
+                    </span>
+                    <span className="num">
+                      <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
+                    </span>
+                    <span className="num">
+                      <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
+                    </span>
+                  </div>
+                  {record.note ? (
+                    <div className={`note${record.status === 'issue' ? ' issue' : ''}`}>“{record.note}”</div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function CurrentFilterBar({
@@ -111,6 +174,9 @@ export default function App() {
   const [detailCurrent, setDetailCurrent] = useState<CurrentFilter>('all');
   const [historyFrom, setHistoryFrom] = useState('');
   const [historyTo, setHistoryTo] = useState('');
+  const [pinnedNo, setPinnedNo] = useState<string | null>(null);
+  const [stationHistoryFrom, setStationHistoryFrom] = useState('');
+  const [stationHistoryTo, setStationHistoryTo] = useState('');
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const sheetDrag = useRef<{ startY: number; delta: number } | null>(null);
 
@@ -194,7 +260,11 @@ export default function App() {
   }, [searchQuery, searchResults, stations, currentFilter]);
 
   const selectedStation =
-    overlay.type === 'station' || overlay.type === 'entry' || overlay.type === 'detail' || overlay.type === 'done'
+    overlay.type === 'station' ||
+    overlay.type === 'stationHistory' ||
+    overlay.type === 'entry' ||
+    overlay.type === 'detail' ||
+    overlay.type === 'done'
       ? stations.find((item) => item.stationNo === overlay.stationNo) || stationDetail?.station || null
       : null;
 
@@ -212,10 +282,13 @@ export default function App() {
   }
 
   async function openStation(stationNo: string) {
+    setPinnedNo(stationNo);
     setOverlay({ type: 'station', stationNo, current: defaultDetailCurrent() as CurrentFilter });
     setDetailCurrent(defaultDetailCurrent() as CurrentFilter);
     setPeriod('month');
     setBrandQuery('');
+    setStationHistoryFrom('');
+    setStationHistoryTo('');
     setNavOpen(false);
     try {
       const detail = await getStationDetail(stationNo);
@@ -334,17 +407,38 @@ export default function App() {
     setSockets(current?.sockets || 'DC CCS + AC Type 2');
   }
 
+  const currentStationCheckins = useMemo(() => {
+    if (!stationDetail) return [];
+    if (detailCurrent === 'all') return stationDetail.checkins;
+    return stationDetail.checkins.filter((record) => connectorKind(record.connectorType) === detailCurrent);
+  }, [stationDetail, detailCurrent]);
+
+  const previewCheckins = useMemo(
+    () => previewStationCheckins(currentStationCheckins) as Checkin[],
+    [currentStationCheckins],
+  );
+
+  const showAllHistory = hasMoreStationCheckins(currentStationCheckins);
+
   const filteredCheckins = useMemo(() => {
     if (!stationDetail) return [];
-    const list = filterStationCheckins(stationDetail.checkins, { period, query: brandQuery }) as Checkin[];
-    if (detailCurrent === 'all') return list;
-    return list.filter((record) => connectorKind(record.connectorType) === detailCurrent);
-  }, [stationDetail, period, brandQuery, detailCurrent]);
+    const list = filterStationCheckins(currentStationCheckins, { period, query: brandQuery }) as Checkin[];
+    return filterCheckinsByDateRange(list, { from: stationHistoryFrom, to: stationHistoryTo }) as Checkin[];
+  }, [stationDetail, currentStationCheckins, period, brandQuery, stationHistoryFrom, stationHistoryTo]);
 
   const brandSummaries = useMemo(
-    () => summarizeBrandCheckins(filteredCheckins) as Array<{ brand: string; label: string }>,
-    [filteredCheckins],
+    () => summarizeBrandCheckins(currentStationCheckins) as Array<{ brand: string; label: string }>,
+    [currentStationCheckins],
   );
+
+  const stationHistoryRecordDays = useMemo(() => {
+    const days = new Set<string>();
+    for (const record of stationDetail?.checkins || []) {
+      const day = chargeDayKey(record.chargedAt);
+      if (day) days.add(day);
+    }
+    return days;
+  }, [stationDetail]);
 
   const stationSockets = useMemo(
     () => (stationDetail ? (groupStationSockets(stationDetail.station) as Array<{ label: string; kind: string }>) : []),
@@ -604,10 +698,11 @@ export default function App() {
         <MapView
           theme={theme}
           stations={visibleStations}
-          selectedNo={overlay.type === 'station' ? overlay.stationNo : null}
+          selectedNo={pinnedNo}
           origin={origin}
           currentFilter={currentFilter}
           onSelect={(stationNo) => openStation(stationNo)}
+          onClearSelection={() => setPinnedNo(null)}
           onMoveEnd={loadBounds}
           locateNonce={locateNonce}
         />
@@ -838,6 +933,106 @@ export default function App() {
               </div>
             </div>
             <div className="sheet-body">
+              <h3 className="h2" style={{ fontSize: 17, margin: '16px 0 4px' }}>
+                Bu istasyondaki şarjlar
+              </h3>
+              {brandSummaries.length ? (
+                <ul className="brand-summary" aria-label="Marka özeti">
+                  {brandSummaries.map((item) => (
+                    <li key={item.brand}>{item.label}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <CheckinAccordionList
+                records={previewCheckins}
+                openId={openId}
+                onToggle={setOpenId}
+                primary={primary}
+                emptyLabel="Bu istasyonda henüz şarj kaydı yok."
+              />
+              {showAllHistory ? (
+                <button
+                  className="btn secondary see-all-history"
+                  type="button"
+                  onClick={() => {
+                    setBrandQuery('');
+                    setPeriod('month');
+                    setStationHistoryFrom('');
+                    setStationHistoryTo('');
+                    setOpenId(null);
+                    setOverlay({ type: 'stationHistory', stationNo: stationDetail.station.stationNo });
+                  }}
+                >
+                  Tümünü gör
+                </button>
+              ) : null}
+            </div>
+            <div className="sheet-foot">
+              <button className="btn primary" onClick={() => startEntry(stationDetail.station.stationNo, detailCurrent)}>
+                Burada Şarj Ettim
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {overlay.type === 'stationHistory' && stationDetail ? (
+          <div className="screen station-history-page" role="dialog" aria-label="İstasyon şarj geçmişi">
+            <div className="page">
+              <div className="station-history-head">
+                <button
+                  className="iconbtn plain"
+                  aria-label="Geri"
+                  onClick={() =>
+                    setOverlay({
+                      type: 'station',
+                      stationNo: stationDetail.station.stationNo,
+                      current: detailCurrent,
+                    })
+                  }
+                >
+                  <Icon name="back" />
+                </button>
+                <button
+                  className="iconbtn plain"
+                  aria-label="Kapat"
+                  onClick={() => setOverlay({ type: 'none' })}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+              <h1 className="h1" style={{ fontSize: 24 }}>
+                Bu istasyondaki şarjlar
+              </h1>
+              <p className="lead" style={{ marginTop: 6 }}>
+                {stationDetail.station.networkBrand} · {stationDetail.station.name}
+              </p>
+              {stationDetail.station.hasAc || stationDetail.station.hasDc ? (
+                <div className="detail-current" role="group" aria-label="Soket akımı">
+                  <button type="button" aria-pressed={detailCurrent === 'all'} onClick={() => setDetailCurrent('all')}>
+                    Tümü
+                  </button>
+                  {stationDetail.station.hasAc ? (
+                    <button
+                      type="button"
+                      className="ac"
+                      aria-pressed={detailCurrent === 'ac'}
+                      onClick={() => setDetailCurrent('ac')}
+                    >
+                      AC
+                    </button>
+                  ) : null}
+                  {stationDetail.station.hasDc ? (
+                    <button
+                      type="button"
+                      className="dc"
+                      aria-pressed={detailCurrent === 'dc'}
+                      onClick={() => setDetailCurrent('dc')}
+                    >
+                      DC
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="seg4" role="tablist" aria-label="Zaman filtresi">
                 {PERIODS.map((item: { id: string; label: string }) => (
                   <button
@@ -860,69 +1055,23 @@ export default function App() {
                   onChange={(event) => setBrandQuery(event.target.value)}
                 />
               </label>
-              <h3 className="h2" style={{ fontSize: 17, margin: '20px 0 4px' }}>
-                Bu istasyondaki şarjlar
-              </h3>
-              {brandSummaries.length ? (
-                <ul className="brand-summary" aria-label="Marka özeti">
-                  {brandSummaries.map((item) => (
-                    <li key={item.brand}>{item.label}</li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="acc-list">
-                {filteredCheckins.length === 0 ? <p className="empty">Bu filtreye uyan şarj kaydı yok.</p> : null}
-                {filteredCheckins.map((record) => {
-                  const open = openId === record.id;
-                  const mine = isOwnVehicle(record, primary);
-                  return (
-                    <div className={`acc${mine ? ' mine' : ''}${open ? ' open' : ''}`} key={record.id}>
-                      <button
-                        className="acc-h"
-                        aria-expanded={open}
-                        onClick={() => setOpenId(open ? null : record.id)}
-                      >
-                        <span className="acc-car">
-                          {record.vehicleBrand} {record.vehicleModel}
-                        </span>
-                        <span className="acc-time">{formatChargeTime(record.chargedAt)}</span>
-                        <span className={`status ${record.status === 'issue' ? 'bad' : 'ok'}`}>
-                          <span className="sd" />
-                          {record.status === 'issue' ? 'Sorun yaşadı' : 'Sorunsuz'}
-                        </span>
-                        <svg className="i sm chev" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="m6 9 6 6 6-6" />
-                        </svg>
-                      </button>
-                      {open ? (
-                        <div className="acc-b">
-                          <div className="acc-in">
-                            <div className="l2">
-                              <span className={`sock ${connectorKind(record.connectorType)}`}>
-                                {connectorLabel(record.connectorType)}
-                              </span>
-                              <span className="num">
-                                <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
-                              </span>
-                              <span className="num">
-                                <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
-                              </span>
-                            </div>
-                            {record.note ? (
-                              <div className={`note${record.status === 'issue' ? ' issue' : ''}`}>“{record.note}”</div>
-                            ) : null}
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
+              <HistoryCalendar
+                from={stationHistoryFrom}
+                to={stationHistoryTo}
+                recordDays={stationHistoryRecordDays}
+                onChange={({ from, to }) => {
+                  setStationHistoryFrom(from);
+                  setStationHistoryTo(to);
+                }}
+              />
+              <div style={{ marginTop: 12, paddingBottom: 32 }}>
+                <CheckinAccordionList
+                  records={filteredCheckins}
+                  openId={openId}
+                  onToggle={setOpenId}
+                  primary={primary}
+                />
               </div>
-            </div>
-            <div className="sheet-foot">
-              <button className="btn primary" onClick={() => startEntry(stationDetail.station.stationNo, detailCurrent)}>
-                Burada Şarj Ettim
-              </button>
             </div>
           </div>
         ) : null}
