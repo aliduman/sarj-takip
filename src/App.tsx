@@ -6,21 +6,32 @@ import { HistoryCalendar } from './components/HistoryCalendar';
 import { MapView } from './components/MapView';
 import { Onboarding } from './components/Onboarding';
 import { Splash } from './components/Splash';
+import { SwipeRecordRow } from './components/SwipeRecordRow';
 import { TryMoneyInput } from './components/TryMoneyInput';
 import {
   addCheckin,
   bootstrapSession,
+  deleteCheckin,
   getHistory,
   getSpendingSummary,
   getStationDetail,
   getVehicles,
   listStationsInBounds,
+  restoreCheckin,
   saveVehicle,
   searchStations,
+  updateCheckin,
   usingDemo,
 } from './lib/api';
+import { canManageCheckin } from './lib/checkin-mutate.mjs';
 import { BATTERY_OPTIONS, SOCKET_OPTIONS, VEHICLE_CATALOG } from './lib/demo-data.mjs';
-import { chargeFormError, chargeFormValues, composeIssueNote, ISSUE_REASONS } from './lib/charge-form.mjs';
+import {
+  chargeFormError,
+  chargeFormFromCheckin,
+  chargeFormValues,
+  composeIssueNote,
+  ISSUE_REASONS,
+} from './lib/charge-form.mjs';
 import {
   CURRENT_FILTERS,
   chargeDayKey,
@@ -64,12 +75,20 @@ function CheckinAccordionList({
   onToggle,
   primary,
   emptyLabel = 'Bu filtreye uyan şarj kaydı yok.',
+  swipeOpenId,
+  onSwipeOpenChange,
+  onEdit,
+  onDelete,
 }: {
   records: Checkin[];
   openId: string | null;
   onToggle: (id: string | null) => void;
   primary: Vehicle | null;
   emptyLabel?: string;
+  swipeOpenId: string | null;
+  onSwipeOpenChange: (id: string | null) => void;
+  onEdit: (record: Checkin) => void;
+  onDelete: (record: Checkin) => void;
 }) {
   return (
     <div className="acc-list">
@@ -77,42 +96,53 @@ function CheckinAccordionList({
       {records.map((record) => {
         const open = openId === record.id;
         const mine = isOwnVehicle(record, primary);
+        const manageable = canManageCheckin(record);
         return (
-          <div className={`acc${mine ? ' mine' : ''}${open ? ' open' : ''}`} key={record.id}>
-            <button className="acc-h" aria-expanded={open} onClick={() => onToggle(open ? null : record.id)}>
-              <span className="acc-car">
-                {record.vehicleBrand} {record.vehicleModel}
-              </span>
-              <span className="acc-time">{formatChargeTime(record.chargedAt)}</span>
-              <span className={`status ${record.status === 'issue' ? 'bad' : 'ok'}`}>
-                <span className="sd" />
-                {record.status === 'issue' ? 'Sorun yaşadı' : 'Sorunsuz'}
-              </span>
-              <svg className="i sm chev" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            {open ? (
-              <div className="acc-b">
-                <div className="acc-in">
-                  <div className="l2">
-                    <span className={`sock ${connectorKind(record.connectorType)}`}>
-                      {connectorLabel(record.connectorType)}
-                    </span>
-                    <span className="num">
-                      <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
-                    </span>
-                    <span className="num">
-                      <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
-                    </span>
+          <SwipeRecordRow
+            key={record.id}
+            recordId={record.id}
+            enabled={manageable}
+            openId={swipeOpenId}
+            onOpenChange={onSwipeOpenChange}
+            onEdit={() => onEdit(record)}
+            onDelete={() => onDelete(record)}
+          >
+            <div className={`acc${mine ? ' mine' : ''}${open ? ' open' : ''}`}>
+              <button className="acc-h" aria-expanded={open} onClick={() => onToggle(open ? null : record.id)}>
+                <span className="acc-car">
+                  {record.vehicleBrand} {record.vehicleModel}
+                </span>
+                <span className="acc-time">{formatChargeTime(record.chargedAt)}</span>
+                <span className={`status ${record.status === 'issue' ? 'bad' : 'ok'}`}>
+                  <span className="sd" />
+                  {record.status === 'issue' ? 'Sorun yaşadı' : 'Sorunsuz'}
+                </span>
+                <svg className="i sm chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {open ? (
+                <div className="acc-b">
+                  <div className="acc-in">
+                    <div className="l2">
+                      <span className={`sock ${connectorKind(record.connectorType)}`}>
+                        {connectorLabel(record.connectorType)}
+                      </span>
+                      <span className="num">
+                        <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
+                      </span>
+                      <span className="num">
+                        <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
+                      </span>
+                    </div>
+                    {record.note ? (
+                      <div className={`note${record.status === 'issue' ? ' issue' : ''}`}>“{record.note}”</div>
+                    ) : null}
                   </div>
-                  {record.note ? (
-                    <div className={`note${record.status === 'issue' ? ' issue' : ''}`}>“{record.note}”</div>
-                  ) : null}
                 </div>
-              </div>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          </SwipeRecordRow>
         );
       })}
     </div>
@@ -178,6 +208,12 @@ export default function App() {
   const [pinnedNo, setPinnedNo] = useState<string | null>(null);
   const [stationHistoryFrom, setStationHistoryFrom] = useState('');
   const [stationHistoryTo, setStationHistoryTo] = useState('');
+  const [swipeOpenId, setSwipeOpenId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Checkin | null>(null);
+  const [editingCheckin, setEditingCheckin] = useState<Checkin | null>(null);
+  const [editReturnOverlay, setEditReturnOverlay] = useState<Overlay>({ type: 'none' });
+  const [toast, setToast] = useState<{ message: string; undo?: Checkin } | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const sheetDrag = useRef<{ startY: number; delta: number } | null>(null);
 
@@ -266,7 +302,20 @@ export default function App() {
     overlay.type === 'entry' ||
     overlay.type === 'detail' ||
     overlay.type === 'done'
-      ? stations.find((item) => item.stationNo === overlay.stationNo) || stationDetail?.station || null
+      ? stations.find((item) => item.stationNo === overlay.stationNo) ||
+        stationDetail?.station ||
+        (editingCheckin && editingCheckin.stationNo === overlay.stationNo
+          ? ({
+              stationNo: editingCheckin.stationNo,
+              name: editingCheckin.stationName || editingCheckin.stationNo,
+              networkBrand: editingCheckin.networkBrand || '',
+              address: '',
+              lat: 0,
+              lng: 0,
+              hasAc: true,
+              hasDc: true,
+            } as Station)
+          : null)
       : null;
 
   async function loadBounds(bounds: { minLat: number; minLng: number; maxLat: number; maxLng: number }) {
@@ -315,7 +364,82 @@ export default function App() {
     setIssueReason('');
     setNote('');
     setError('');
+    setEditingCheckin(null);
     setOverlay({ type: 'entry', stationNo });
+  }
+
+  function startEditCheckin(record: Checkin) {
+    if (!canManageCheckin(record)) return;
+    const form = chargeFormFromCheckin(record);
+    setConnector(form.connector);
+    setEnergy(form.energy);
+    setPrice(form.price);
+    setStatus(form.status === 'issue' ? 'issue' : 'success');
+    setIssueReason(form.issueReason);
+    setNote(form.note);
+    setError('');
+    setSwipeOpenId(null);
+    setEditingCheckin(record);
+    setEditReturnOverlay(overlay);
+    setOverlay({ type: 'entry', stationNo: record.stationNo, checkinId: record.id });
+  }
+
+  function closeChargeForm() {
+    if (editingCheckin) {
+      setEditingCheckin(null);
+      setOverlay(editReturnOverlay);
+      return;
+    }
+    setOverlay({ type: 'none' });
+  }
+
+  function askDeleteCheckin(record: Checkin) {
+    if (!canManageCheckin(record)) return;
+    setSwipeOpenId(null);
+    setPendingDelete(record);
+  }
+
+  function showToast(message: string, undo?: Checkin) {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setToast({ message, undo });
+    toastTimer.current = window.setTimeout(() => setToast(null), 5000);
+  }
+
+  async function refreshAfterCheckinChange(stationNo?: string) {
+    await refreshUser();
+    const target = stationNo || stationDetail?.station.stationNo;
+    if (!target) return;
+    try {
+      const detail = await getStationDetail(target);
+      setStationDetail(detail);
+    } catch {
+      /* liste yenilemesi sessiz kalabilir */
+    }
+  }
+
+  async function confirmDeleteCheckin() {
+    if (!pendingDelete) return;
+    const record = pendingDelete;
+    setPendingDelete(null);
+    try {
+      const removed = await deleteCheckin(record.id);
+      await refreshAfterCheckinChange(record.stationNo);
+      showToast('Şarj kaydı silindi', { ...record, ...removed, mine: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kayıt silinemedi');
+    }
+  }
+
+  async function undoDelete() {
+    if (!toast?.undo) return;
+    const record = toast.undo;
+    setToast(null);
+    try {
+      await restoreCheckin(record);
+      await refreshAfterCheckinChange(record.stationNo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kayıt geri alınamadı');
+    }
   }
 
   function closeSheet() {
@@ -353,22 +477,35 @@ export default function App() {
   }
 
   async function persistCharge() {
-    if (!selectedStation || !primary) return;
+    if (!selectedStation) return;
+    if (!editingCheckin && !primary) return;
     const parsed = chargeFormValues({ energy, price, status });
     if (parsed.error) {
       setError(parsed.error);
       return;
     }
     try {
-      await addCheckin({
-        stationNo: selectedStation.stationNo,
-        vehicle: primary,
+      const payload = {
         connectorType: connector,
         energyKwh: parsed.energyKwh,
         totalCostTry: parsed.totalCostTry,
         status,
         issueTags: status === 'issue' && issueReason ? [issueReason] : [],
         note: status === 'issue' ? composeIssueNote(issueReason, note) : note,
+      };
+      if (editingCheckin) {
+        await updateCheckin({ id: editingCheckin.id, ...payload });
+        await refreshAfterCheckinChange(editingCheckin.stationNo);
+        setEditingCheckin(null);
+        setOverlay(editReturnOverlay);
+        showToast('Şarj kaydı güncellendi');
+        setError('');
+        return;
+      }
+      await addCheckin({
+        stationNo: selectedStation.stationNo,
+        vehicle: primary as Vehicle,
+        ...payload,
       });
       await refreshUser();
       setOverlay({ type: 'done', stationNo: selectedStation.stationNo });
@@ -467,6 +604,7 @@ export default function App() {
   const finishSplash = useCallback(() => setSplashDone(true), []);
   const showVehicleForm =
     ready && splashDone && !onboardingOpen && (registerFromOnboarding || Boolean(editingVehicle) || addingVehicle);
+  const entryStation = selectedStation;
   const summaryFor = (vehicle: Vehicle) =>
     summaries.find((item) => item.vehicleId === vehicle.id) || {
       totalEnergyKwh: 0,
@@ -666,32 +804,271 @@ export default function App() {
                 <section key={group.day}>
                   <h3 className="day-head">{group.label}</h3>
                   {group.records.map((record) => (
-                    <div className="rec" key={record.id}>
-                      <div className="l1">
-                        <span className="car">{record.stationName}</span>
-                        <span className="time">{formatChargeClock(record.chargedAt)}</span>
+                    <SwipeRecordRow
+                      key={record.id}
+                      recordId={record.id}
+                      enabled={canManageCheckin(record) || record.mine !== false}
+                      openId={swipeOpenId}
+                      onOpenChange={setSwipeOpenId}
+                      onEdit={() => startEditCheckin({ ...record, mine: true })}
+                      onDelete={() => askDeleteCheckin({ ...record, mine: true })}
+                    >
+                      <div className="rec">
+                        <div className="l1">
+                          <span className="car">{record.stationName}</span>
+                          <span className="time">{formatChargeClock(record.chargedAt)}</span>
+                        </div>
+                        <div className="l2">
+                          <span className={`sock ${connectorKind(record.connectorType)}`}>{connectorLabel(record.connectorType)}</span>
+                          <span className="num">
+                            <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
+                          </span>
+                          <span className="num">
+                            <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
+                          </span>
+                        </div>
                       </div>
-                      <div className="l2">
-                        <span className={`sock ${connectorKind(record.connectorType)}`}>{connectorLabel(record.connectorType)}</span>
-                        <span className="num">
-                          <b>{record.energyKwh != null ? `${formatNumber(record.energyKwh)} kWh` : '—'}</b>
-                        </span>
-                        <span className="num">
-                          <b>{record.totalCostTry != null ? `${formatNumber(record.totalCostTry)} TL` : '—'}</b>
-                        </span>
-                      </div>
-                    </div>
+                    </SwipeRecordRow>
                   ))}
                 </section>
               ))}
             </div>
           </div>
+          {overlay.type === 'entry' && entryStation ? (
+            <>
+              <div className="scrim" />
+              <div className="center-card" role="dialog" aria-label="Şarj bilgisi">
+                <div style={{ padding: '12px 24px 0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+                    <button className="iconbtn plain" aria-label="Geri" onClick={closeChargeForm}>
+                      <Icon name="back" />
+                    </button>
+                    <button className="iconbtn plain" aria-label="Kapat" onClick={closeChargeForm}>
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                  <h1 className="h1">{editingCheckin ? 'Şarj kaydını düzenle' : 'Şarj bilgisi'}</h1>
+                  <p className="lead" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <Icon name="pin" small />
+                    {entryStation.networkBrand} · {entryStation.name}
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 28, marginTop: 36 }}>
+                    <div className="field">
+                      <span className="label">Soket</span>
+                      <div className="socket-pick">
+                        <button
+                          className="socket-opt dc"
+                          aria-pressed={connector === 'DC_CCS'}
+                          onClick={() => setConnector('DC_CCS')}
+                        >
+                          <span className="top">
+                            <span className="dot" />
+                            DC CCS
+                          </span>
+                        </button>
+                        <button
+                          className="socket-opt ac"
+                          aria-pressed={connector === 'AC_TYPE2'}
+                          onClick={() => setConnector('AC_TYPE2')}
+                        >
+                          <span className="top">
+                            <span className="dot" />
+                            AC Type 2
+                          </span>
+                        </button>
+                        <button
+                          className="socket-opt dc chademo"
+                          aria-pressed={connector === 'DC_CHADEMO'}
+                          onClick={() => setConnector('DC_CHADEMO')}
+                        >
+                          <span className="top">
+                            <span className="dot" />
+                            CHAdeMO
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="energy-history">Enerji (kWh)</label>
+                      <div className="biginput">
+                        <input
+                          id="energy-history"
+                          inputMode="decimal"
+                          value={energy}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setEnergy(value);
+                            refreshChargeError(value, price, 'success');
+                          }}
+                        />
+                        <span className="unit">kWh</span>
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="price-history">Fiyat (TL)</label>
+                      <div className="biginput">
+                        <TryMoneyInput
+                          id="price-history"
+                          value={price}
+                          onValueChange={(value) => {
+                            setPrice(value);
+                            refreshChargeError(energy, value, 'success');
+                          }}
+                        />
+                        <span className="unit">TL</span>
+                      </div>
+                    </div>
+                  </div>
+                  {error ? <p className="empty">{error}</p> : null}
+                </div>
+                <div style={{ padding: '24px 24px 24px' }}>
+                  <button className="btn primary" onClick={persistCharge}>
+                    Kaydet
+                  </button>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+                    <button
+                      className="textlink"
+                      onClick={() => {
+                        setError('');
+                        setOverlay({
+                          type: 'detail',
+                          stationNo: entryStation.stationNo,
+                          checkinId: editingCheckin?.id,
+                        });
+                      }}
+                    >
+                      + Detay ekle (isteğe bağlı)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+          {overlay.type === 'detail' && entryStation ? (
+            <div className="screen" style={{ background: 'var(--bg)', zIndex: 6 }} role="dialog" aria-label="Detay ekle">
+              <div className="page" style={{ paddingTop: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+                  <button
+                    className="iconbtn plain"
+                    aria-label="Geri"
+                    onClick={() =>
+                      setOverlay({
+                        type: 'entry',
+                        stationNo: entryStation.stationNo,
+                        checkinId: editingCheckin?.id,
+                      })
+                    }
+                  >
+                    <Icon name="back" />
+                  </button>
+                  <button className="iconbtn plain" aria-label="Kapat" onClick={closeChargeForm}>
+                    <Icon name="close" />
+                  </button>
+                </div>
+                <h1 className="h1">Detay ekle</h1>
+                <p className="lead">İsteğe bağlı. Boş bırakabilirsin.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 28, marginTop: 36 }}>
+                  <div className="field">
+                    <span className="label">Şarj nasıl geçti?</span>
+                    <div className="socket-pick">
+                      <button
+                        className="socket-opt"
+                        style={{ minHeight: 64 }}
+                        aria-pressed={status === 'success'}
+                        onClick={() => {
+                          setStatus('success');
+                          setIssueReason('');
+                          refreshChargeError(energy, price, 'success');
+                        }}
+                      >
+                        Sorunsuz
+                      </button>
+                      <button
+                        className="socket-opt"
+                        style={{ minHeight: 64 }}
+                        aria-pressed={status === 'issue'}
+                        onClick={() => {
+                          setStatus('issue');
+                          refreshChargeError(energy, price, 'issue');
+                        }}
+                      >
+                        Sorun yaşadım
+                      </button>
+                    </div>
+                  </div>
+                  {status === 'issue' ? (
+                    <div className="field">
+                      <span className="label">Sorun nedeni</span>
+                      <div className="issue-reasons" role="group" aria-label="Sorun nedeni">
+                        {ISSUE_REASONS.map((item: { id: string; label: string }) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="issue-chip"
+                            aria-pressed={issueReason === item.id}
+                            onClick={() => setIssueReason(item.id)}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="field">
+                    <label htmlFor="note-history">Not</label>
+                    <div className="biginput note-box">
+                      <textarea
+                        id="note-history"
+                        placeholder="Ör. 2. soket çalışmıyordu"
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+                {error ? <p className="empty">{error}</p> : null}
+              </div>
+              <div className="page-foot">
+                <button className="btn primary" onClick={persistCharge}>
+                  Kaydet
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {pendingDelete ? (
+            <>
+              <button className="scrim" aria-label="Vazgeç" onClick={() => setPendingDelete(null)} />
+              <div className="sheet confirm-sheet" role="dialog" aria-modal="true" aria-label="Şarj kaydını sil">
+                <div className="grabber" />
+                <div className="sheet-head">
+                  <h2 className="h2">Kaydı sil</h2>
+                  <p className="lead">Bu şarj kaydını silmek istediğinize emin misiniz?</p>
+                </div>
+                <div className="confirm-actions">
+                  <button className="btn secondary" type="button" onClick={() => setPendingDelete(null)}>
+                    İptal
+                  </button>
+                  <button className="btn danger" type="button" onClick={confirmDeleteCheckin}>
+                    Sil
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : null}
+          {toast ? (
+            <div className="toast" role="status">
+              <span>{toast.message}</span>
+              {toast.undo ? (
+                <button className="textlink" type="button" onClick={undoDelete}>
+                  Geri al
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     );
   }
-
-  const entryStation = selectedStation;
 
   return (
     <div className="app">
@@ -948,6 +1325,10 @@ export default function App() {
                 onToggle={setOpenId}
                 primary={primary}
                 emptyLabel="Bu istasyonda henüz şarj kaydı yok."
+                swipeOpenId={swipeOpenId}
+                onSwipeOpenChange={setSwipeOpenId}
+                onEdit={startEditCheckin}
+                onDelete={askDeleteCheckin}
               />
               {showAllHistory ? (
                 <button
@@ -1069,6 +1450,10 @@ export default function App() {
                   openId={openId}
                   onToggle={setOpenId}
                   primary={primary}
+                  swipeOpenId={swipeOpenId}
+                  onSwipeOpenChange={setSwipeOpenId}
+                  onEdit={startEditCheckin}
+                  onDelete={askDeleteCheckin}
                 />
               </div>
             </div>
@@ -1081,14 +1466,22 @@ export default function App() {
             <div className="center-card" role="dialog" aria-label="Şarj bilgisi">
               <div style={{ padding: '12px 24px 0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
-                  <button className="iconbtn plain" aria-label="Geri" onClick={() => setOverlay({ type: 'nearby' })}>
+                  <button
+                    className="iconbtn plain"
+                    aria-label="Geri"
+                    onClick={() => (editingCheckin ? closeChargeForm() : setOverlay({ type: 'nearby' }))}
+                  >
                     <Icon name="back" />
                   </button>
-                  <button className="iconbtn plain" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })}>
+                  <button
+                    className="iconbtn plain"
+                    aria-label="Kapat"
+                    onClick={() => (editingCheckin ? closeChargeForm() : setOverlay({ type: 'none' }))}
+                  >
                     <Icon name="close" />
                   </button>
                 </div>
-                <h1 className="h1">Şarj bilgisi</h1>
+                <h1 className="h1">{editingCheckin ? 'Şarj kaydını düzenle' : 'Şarj bilgisi'}</h1>
                 <p className="lead" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <Icon name="pin" small />
                   {entryStation.networkBrand} · {entryStation.name}
@@ -1171,7 +1564,11 @@ export default function App() {
                     className="textlink"
                     onClick={() => {
                       setError('');
-                      setOverlay({ type: 'detail', stationNo: entryStation.stationNo });
+                      setOverlay({
+                        type: 'detail',
+                        stationNo: entryStation.stationNo,
+                        checkinId: editingCheckin?.id,
+                      });
                     }}
                   >
                     + Detay ekle (isteğe bağlı)
@@ -1189,11 +1586,21 @@ export default function App() {
                 <button
                   className="iconbtn plain"
                   aria-label="Geri"
-                  onClick={() => setOverlay({ type: 'entry', stationNo: entryStation.stationNo })}
+                  onClick={() =>
+                    setOverlay({
+                      type: 'entry',
+                      stationNo: entryStation.stationNo,
+                      checkinId: editingCheckin?.id,
+                    })
+                  }
                 >
                   <Icon name="back" />
                 </button>
-                <button className="iconbtn plain" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })}>
+                <button
+                  className="iconbtn plain"
+                  aria-label="Kapat"
+                  onClick={() => (editingCheckin ? closeChargeForm() : setOverlay({ type: 'none' }))}
+                >
                   <Icon name="close" />
                 </button>
               </div>
@@ -1304,6 +1711,37 @@ export default function App() {
           onClose={() => setDirectionsOpen(false)}
           triggerRef={directionsTriggerRef}
         />
+
+        {pendingDelete ? (
+          <>
+            <button className="scrim" aria-label="Vazgeç" onClick={() => setPendingDelete(null)} />
+            <div className="sheet confirm-sheet" role="dialog" aria-modal="true" aria-label="Şarj kaydını sil">
+              <div className="grabber" />
+              <div className="sheet-head">
+                <h2 className="h2">Kaydı sil</h2>
+                <p className="lead">Bu şarj kaydını silmek istediğinize emin misiniz?</p>
+              </div>
+              <div className="confirm-actions">
+                <button className="btn secondary" type="button" onClick={() => setPendingDelete(null)}>
+                  İptal
+                </button>
+                <button className="btn danger" type="button" onClick={confirmDeleteCheckin}>
+                  Sil
+                </button>
+              </div>
+            </div>
+          </>
+        ) : null}
+        {toast ? (
+          <div className="toast" role="status">
+            <span>{toast.message}</span>
+            {toast.undo ? (
+              <button className="textlink" type="button" onClick={undoDelete}>
+                Geri al
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

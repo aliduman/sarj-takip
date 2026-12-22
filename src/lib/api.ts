@@ -1,3 +1,4 @@
+import { assertOwnCheckinId } from './checkin-mutate.mjs';
 import { createDemoStore } from './demo-store.mjs';
 import { searchStationsByQuery } from './filters.mjs';
 import { isLiveMode, supabase } from './supabase';
@@ -281,6 +282,97 @@ export async function addCheckin(input: {
     energy_kwh: input.energyKwh,
     total_cost_try: input.totalCostTry,
     note: input.note || null,
+  });
+  if (error) throw error;
+}
+
+export async function updateCheckin(input: {
+  id: string;
+  connectorType: string;
+  energyKwh: number | null;
+  totalCostTry: number | null;
+  status: 'success' | 'issue';
+  issueTags?: string[];
+  note: string;
+}): Promise<void> {
+  const id = assertOwnCheckinId(input.id);
+  if (!supabase) {
+    demo.updateCheckin(id, input);
+    return;
+  }
+  const session = await ensureSession();
+  if (!session) throw new Error('Oturum açılamadı');
+  const { data, error } = await supabase
+    .from('charge_checkins')
+    .update({
+      connector_type: input.connectorType,
+      status: input.status,
+      issue_tags: input.issueTags || [],
+      energy_kwh: input.energyKwh,
+      total_cost_try: input.totalCostTry,
+      note: input.note || null,
+    })
+    .eq('id', id)
+    .select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('Kayıt güncellenemedi');
+}
+
+export async function deleteCheckin(id: string): Promise<Checkin> {
+  const checkinId = assertOwnCheckinId(id);
+  if (!supabase) return demo.deleteCheckin(checkinId) as Checkin;
+  const session = await ensureSession();
+  if (!session) throw new Error('Oturum açılamadı');
+  const { data, error } = await supabase
+    .from('charge_checkins')
+    .delete()
+    .eq('id', checkinId)
+    .select(
+      'id,station_no,vehicle_id,vehicle_brand,vehicle_model,connector_type,socket_type,energy_kwh,total_cost_try,status,issue_tags,note,charged_at',
+    )
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Kayıt silinemedi');
+  const row = data as Record<string, unknown>;
+  return {
+    id: String(row.id),
+    stationNo: String(row.station_no),
+    vehicleId: row.vehicle_id ? String(row.vehicle_id) : null,
+    vehicleBrand: String(row.vehicle_brand || ''),
+    vehicleModel: String(row.vehicle_model || ''),
+    connectorType: mapConnector(row.connector_type, row.socket_type),
+    energyKwh: row.energy_kwh == null ? null : Number(row.energy_kwh),
+    totalCostTry: row.total_cost_try == null ? null : Number(row.total_cost_try),
+    status: row.status === 'issue' ? 'issue' : 'success',
+    note: String(row.note || ''),
+    issueTags: Array.isArray(row.issue_tags) ? (row.issue_tags as string[]) : [],
+    chargedAt: String(row.charged_at),
+    mine: true,
+  };
+}
+
+export async function restoreCheckin(record: Checkin): Promise<void> {
+  const id = assertOwnCheckinId(record.id);
+  if (!supabase) {
+    demo.restoreCheckin(record);
+    return;
+  }
+  const session = await ensureSession();
+  if (!session) throw new Error('Oturum açılamadı');
+  const { error } = await supabase.from('charge_checkins').insert({
+    id,
+    user_id: session.user.id,
+    station_no: record.stationNo,
+    vehicle_id: record.vehicleId || null,
+    vehicle_brand: record.vehicleBrand,
+    vehicle_model: record.vehicleModel,
+    connector_type: record.connectorType,
+    status: record.status,
+    issue_tags: record.issueTags || [],
+    energy_kwh: record.energyKwh,
+    total_cost_try: record.totalCostTry,
+    note: record.note || null,
+    charged_at: record.chargedAt,
   });
   if (error) throw error;
 }

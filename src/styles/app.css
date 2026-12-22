@@ -315,6 +315,70 @@ svg.i.sm { width: 18px; height: 18px; }
 .history-page { background: var(--bg); }
 .history-top { display: none; }
 
+.swipe-row { position: relative; overflow: hidden; touch-action: pan-y; }
+.swipe-row.menu-open { overflow: visible; z-index: 6; }
+.swipe-actions {
+  position: absolute; inset: 0 0 0 auto; display: flex; width: 176px; z-index: 0;
+  visibility: hidden;
+}
+.swipe-row.open .swipe-actions,
+.swipe-row.dragging .swipe-actions { visibility: visible; }
+.swipe-action {
+  flex: 1; min-width: 88px; min-height: 44px; border: 0; color: #fff; font-size: 14px; font-weight: 650;
+}
+.swipe-action.edit { background: #2563EB; }
+.swipe-action.delete { background: #DC2626; }
+.swipe-front {
+  position: relative; z-index: 1; display: flex; align-items: stretch;
+  background: var(--bg); will-change: transform;
+}
+.swipe-row:has(.acc.mine) .swipe-front {
+  background: linear-gradient(var(--primary-soft), var(--primary-soft)), var(--bg);
+  border-radius: 12px;
+}
+.swipe-row .acc.mine { margin: 0; background: transparent; box-shadow: none; }
+.swipe-body { flex: 1; min-width: 0; padding-right: 44px; }
+.swipe-body .rec .l1, .swipe-body .rec .l2, .swipe-body .acc-h { min-width: 0; }
+.swipe-body .rec .car { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swipe-more-wrap {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; z-index: 2;
+}
+.swipe-more { width: 44px; height: 44px; min-width: 44px; }
+.swipe-menu {
+  position: absolute; right: 0; top: calc(100% - 4px); z-index: 8; min-width: 148px;
+  padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: var(--shadow-float); display: flex; flex-direction: column;
+}
+.swipe-menu.up { top: auto; bottom: calc(100% - 4px); }
+.swipe-menu button {
+  min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  text-align: left; padding: 0 12px; font-size: 15px; font-weight: 550;
+}
+.swipe-menu button.danger { color: var(--bad); }
+.swipe-row .rec { padding-right: 0; }
+.confirm-sheet { z-index: 22; }
+.confirm-sheet .sheet-body { padding-bottom: 8px; }
+.app:has(.confirm-sheet) .scrim { z-index: 21; }
+.confirm-actions { display: flex; flex-direction: column; gap: 8px; padding: 8px 24px 28px; }
+.btn.danger { background: #DC2626; color: #fff; width: 100%; }
+.toast {
+  position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px 8px 16px;
+  border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-float);
+  border: 1px solid var(--border); max-width: calc(100% - 32px); white-space: nowrap;
+}
+.toast .textlink { min-height: 44px; flex: none; }
+
+@media (min-width: 900px) {
+  .confirm-sheet {
+    left: 50%; top: 50%; right: auto; bottom: auto; width: min(400px, calc(100% - 48px));
+    transform: translate(-50%, -50%); border-radius: var(--radius-lg); box-shadow: var(--shadow-float);
+    animation: cardIn var(--dur-sheet) var(--ease-sheet) both;
+  }
+  .confirm-sheet .grabber { display: none; }
+}
+
 @media (min-width: 900px) {
   .page { padding-left: 32px; padding-right: 32px; }
   .map-top { display: none; }
