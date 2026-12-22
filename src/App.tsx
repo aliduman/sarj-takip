@@ -5,6 +5,7 @@ import { HistoryCalendar } from './components/HistoryCalendar';
 import { MapView } from './components/MapView';
 import { Onboarding } from './components/Onboarding';
 import { Splash } from './components/Splash';
+import { TryMoneyInput } from './components/TryMoneyInput';
 import {
   addCheckin,
   bootstrapSession,
@@ -42,7 +43,6 @@ import {
   formatDistance,
   formatNumber,
   formatTryDisplay,
-  formatTryInput,
   groupStationSockets,
   mapsLinks,
   socketSummary,
@@ -1149,16 +1149,13 @@ export default function App() {
                   <div className="field">
                     <label htmlFor="price">Fiyat (TL)</label>
                     <div className="biginput">
-                      <input
+                      <TryMoneyInput
                         id="price"
-                        inputMode="decimal"
                         value={price}
-                        onChange={(event) => {
-                          const value = formatTryInput(event.target.value);
+                        onValueChange={(value) => {
                           setPrice(value);
                           refreshChargeError(energy, value, 'success');
                         }}
-                        onBlur={() => setPrice((current) => formatTryDisplay(current))}
                       />
                       <span className="unit">TL</span>
                     </div>

@@ -77,6 +77,8 @@ describe('Türkçe fiyat maskesi', () => {
     assert.equal(formatTryInput('12.5'), '12,5');
     assert.equal(formatTryInput('12,509'), '12,50');
     assert.equal(formatTryInput('abc12,5x'), '12,5');
+    assert.equal(formatTryInput('1234'), '1.234');
+    assert.equal(formatTryInput('1234,5'), '1.234,5');
   });
 
   it('gösterimi 12,50 TL biçiminde tamamlar', () => {
@@ -90,6 +92,7 @@ describe('Türkçe fiyat maskesi', () => {
     assert.equal(parseTryAmount('12,5'), 12.5);
     assert.equal(parseTryAmount('12.50'), 12.5);
     assert.equal(parseTryAmount('1.250,50'), 1250.5);
+    assert.equal(parseTryAmount('12.345'), 12345);
     assert.equal(Number.isNaN(parseTryAmount('')), true);
   });
 });

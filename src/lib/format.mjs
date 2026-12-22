@@ -1,3 +1,5 @@
+import { formatTryMoneyInput, parseTryMoneyRaw } from './try-money.mjs';
+
 const ISTANBUL = 'Europe/Istanbul';
 
 const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
@@ -74,17 +76,7 @@ export function pinKind(station, currentFilter = 'all') {
 }
 
 export function formatTryInput(value) {
-  const raw = String(value || '').replace(/[^\d.,]/g, '');
-  if (!raw) return '';
-  const normalized = raw.replace(/\./g, ',');
-  const comma = normalized.indexOf(',');
-  if (comma === -1) return normalized.replace(/,/g, '');
-  const whole = normalized.slice(0, comma).replace(/,/g, '') || '0';
-  const fraction = normalized
-    .slice(comma + 1)
-    .replace(/,/g, '')
-    .slice(0, 2);
-  return `${whole},${fraction}`;
+  return formatTryMoneyInput(value);
 }
 
 export function parseTryAmount(value) {
@@ -93,11 +85,11 @@ export function parseTryAmount(value) {
     .replace(/\s/g, '')
     .replace(/TL/gi, '');
   if (!text) return Number.NaN;
-  let normalized = text;
-  if (normalized.includes(',')) {
-    normalized = normalized.replace(/\./g, '').replace(',', '.');
-  }
-  const amount = Number(normalized);
+  const { intDigits, fracDigits } = parseTryMoneyRaw(text);
+  if (!intDigits && !fracDigits) return Number.NaN;
+  const amount = fracDigits
+    ? Number(`${intDigits || '0'}.${fracDigits}`)
+    : Number(intDigits || '0');
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
