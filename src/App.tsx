@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Icon } from './icons';
 import { BrandLogo } from './components/BrandLogo';
+import { DirectionsModal } from './components/DirectionsModal';
 import { HistoryCalendar } from './components/HistoryCalendar';
 import { MapView } from './components/MapView';
 import { Onboarding } from './components/Onboarding';
@@ -44,7 +45,6 @@ import {
   formatNumber,
   formatTryDisplay,
   groupStationSockets,
-  mapsLinks,
   socketSummary,
 } from './lib/format.mjs';
 import { DEFAULT_ORIGIN, sortByDistance } from './lib/geo.mjs';
@@ -168,7 +168,8 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Station[]>([]);
-  const [navOpen, setNavOpen] = useState(false);
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const directionsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState('');
   const [currentFilter, setCurrentFilter] = useState<CurrentFilter>('all');
   const [detailCurrent, setDetailCurrent] = useState<CurrentFilter>('all');
@@ -289,7 +290,7 @@ export default function App() {
     setBrandQuery('');
     setStationHistoryFrom('');
     setStationHistoryTo('');
-    setNavOpen(false);
+    setDirectionsOpen(false);
     try {
       const detail = await getStationDetail(stationNo);
       setStationDetail(detail);
@@ -906,20 +907,18 @@ export default function App() {
                 </div>
               ) : null}
               <div style={{ marginTop: 20 }}>
-                <button className="btn secondary" style={{ width: '100%' }} onClick={() => setNavOpen((v) => !v)}>
+                <button
+                  ref={directionsTriggerRef}
+                  type="button"
+                  className="btn secondary"
+                  style={{ width: '100%' }}
+                  aria-haspopup="dialog"
+                  aria-expanded={directionsOpen}
+                  onClick={() => setDirectionsOpen(true)}
+                >
                   <Icon name="nav" small />
                   Yol tarifi
                 </button>
-                {navOpen ? (
-                  <div className="nav-choice">
-                    <a className="btn secondary" href={mapsLinks(stationDetail.station).apple} target="_blank" rel="noreferrer">
-                      Apple Maps
-                    </a>
-                    <a className="btn secondary" href={mapsLinks(stationDetail.station).google} target="_blank" rel="noreferrer">
-                      Google Maps
-                    </a>
-                  </div>
-                ) : null}
                 {operatorApp ? (
                   <a
                     className="btn secondary operator-app"
@@ -1298,6 +1297,13 @@ export default function App() {
             </div>
           </div>
         ) : null}
+
+        <DirectionsModal
+          open={directionsOpen}
+          station={stationDetail?.station ?? null}
+          onClose={() => setDirectionsOpen(false)}
+          triggerRef={directionsTriggerRef}
+        />
       </div>
     </div>
   );

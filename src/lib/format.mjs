@@ -234,12 +234,73 @@ export function socketSummary(station) {
   return parts.join(' · ') || 'Soket bilgisi yok';
 }
 
+export function googleMapsDirectionsUrl(lat, lng) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
+export function appleMapsDirectionsUrl(lat, lng, name) {
+  const label = encodeURIComponent(name || 'Şarj istasyonu');
+  return `https://maps.apple.com/?daddr=${lat},${lng}&q=${label}`;
+}
+
+export function yandexNaviUrl(lat, lng) {
+  return `yandexnavi://build_route_on_map?lat_to=${lat}&lon_to=${lng}`;
+}
+
+export function yandexMapsWebUrl(lat, lng) {
+  return `https://yandex.com.tr/maps/?rtext=~${lat},${lng}&rtt=auto`;
+}
+
+export function wazeDirectionsUrl(lat, lng) {
+  return `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+}
+
 export function mapsLinks(station) {
   const lat = station.lat;
   const lng = station.lng;
-  const label = encodeURIComponent(station.name || 'Şarj istasyonu');
+  const name = station.name || 'Şarj istasyonu';
   return {
-    apple: `https://maps.apple.com/?daddr=${lat},${lng}&q=${label}`,
-    google: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
+    google: googleMapsDirectionsUrl(lat, lng),
+    apple: appleMapsDirectionsUrl(lat, lng, name),
+    yandex: yandexMapsWebUrl(lat, lng),
+    yandexApp: yandexNaviUrl(lat, lng),
+    waze: wazeDirectionsUrl(lat, lng),
   };
+}
+
+/** @typedef {{ id: 'apple' | 'google' | 'yandex' | 'waze'; label: string }} DirectionAppOption */
+
+/** @param {'ios' | 'android' | 'desktop' | 'unknown'} platform */
+export function directionAppOptions(platform) {
+  /** @type {DirectionAppOption} */
+  const apple = { id: 'apple', label: 'Apple Haritalar' };
+  /** @type {DirectionAppOption} */
+  const google = { id: 'google', label: 'Google Haritalar' };
+  /** @type {DirectionAppOption} */
+  const yandex = { id: 'yandex', label: 'Yandex Haritalar' };
+  /** @type {DirectionAppOption} */
+  const waze = { id: 'waze', label: 'Waze' };
+  if (platform === 'ios') return [apple, google, yandex, waze];
+  return [google, apple, yandex, waze];
+}
+
+export function openMapDirections(optionId, links) {
+  if (optionId === 'yandex') {
+    const web = links.yandex;
+    const app = links.yandexApp;
+    let left = false;
+    const onVis = () => {
+      if (document.hidden) left = true;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.location.assign(app);
+    window.setTimeout(() => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (!left) window.open(web, '_blank', 'noopener,noreferrer');
+    }, 800);
+    return;
+  }
+  const href =
+    optionId === 'apple' ? links.apple : optionId === 'google' ? links.google : optionId === 'waze' ? links.waze : links.google;
+  window.open(href, '_blank', 'noopener,noreferrer');
 }
