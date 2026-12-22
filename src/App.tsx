@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Icon } from './icons';
+import { BrandLogo } from './components/BrandLogo';
 import { HistoryCalendar } from './components/HistoryCalendar';
 import { MapView } from './components/MapView';
+import { Onboarding } from './components/Onboarding';
+import { Splash } from './components/Splash';
 import {
   addCheckin,
   bootstrapSession,
@@ -44,6 +47,7 @@ import {
 } from './lib/format.mjs';
 import { DEFAULT_ORIGIN, sortByDistance } from './lib/geo.mjs';
 import { detectPlatform, resolveOperatorAppLink } from './lib/operator-apps.mjs';
+import { markOnboardingDone, shouldShowOnboarding } from './lib/onboarding.mjs';
 import type { Checkin, CurrentFilter, Overlay, SpendingSummary, Station, Theme, Vehicle } from './lib/types';
 
 const THEME_KEY = 'sarj-takip-theme';
@@ -82,6 +86,9 @@ export default function App() {
     return saved === 'light' ? 'light' : 'dark';
   });
   const [ready, setReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => shouldShowOnboarding());
+  const [registerFromOnboarding, setRegisterFromOnboarding] = useState(false);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [stations, setStations] = useState<Station[]>([]);
   const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
@@ -310,6 +317,7 @@ export default function App() {
       await refreshUser();
       setEditingVehicle(null);
       setAddingVehicle(false);
+      setRegisterFromOnboarding(false);
       setView(editingVehicle || addingVehicle ? 'history' : 'map');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Araç kaydedilemedi');
@@ -361,15 +369,39 @@ export default function App() {
     return days;
   }, [history]);
 
-  const showVehicleForm = ready && (vehicles.length === 0 || editingVehicle || addingVehicle);
+  const finishSplash = useCallback(() => setSplashDone(true), []);
+  const showVehicleForm =
+    ready && splashDone && !onboardingOpen && (registerFromOnboarding || Boolean(editingVehicle) || addingVehicle);
   const summaryFor = (vehicle: Vehicle) =>
     summaries.find((item) => item.vehicleId === vehicle.id) || {
       totalEnergyKwh: 0,
       totalCostTry: 0,
     };
 
-  if (!ready) {
-    return <div className="app" />;
+  if (!splashDone || !ready) {
+    return (
+      <div className="app">
+        <Splash onDone={finishSplash} />
+      </div>
+    );
+  }
+
+  if (onboardingOpen) {
+    return (
+      <Onboarding
+        onSkip={() => {
+          markOnboardingDone();
+          setOnboardingOpen(false);
+          setRegisterFromOnboarding(false);
+          setView('map');
+        }}
+        onRegister={() => {
+          markOnboardingDone();
+          setOnboardingOpen(false);
+          setRegisterFromOnboarding(true);
+        }}
+      />
+    );
   }
 
   if (showVehicleForm) {
@@ -434,6 +466,20 @@ export default function App() {
               <button className="btn primary" onClick={submitVehicle}>
                 Devam Et
               </button>
+              {registerFromOnboarding ? (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+                  <button
+                    className="textlink"
+                    type="button"
+                    onClick={() => {
+                      setRegisterFromOnboarding(false);
+                      setView('map');
+                    }}
+                  >
+                    Atla
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
@@ -446,12 +492,7 @@ export default function App() {
       <div className="app history-page">
         <div className="screen">
           <div className="dtop history-top">
-            <div className="logo" style={{ boxShadow: 'none', background: 'transparent', paddingLeft: 0 }}>
-              <span className="lm">
-                <Icon name="bolt" small />
-              </span>
-              EV Şarj
-            </div>
+            <BrandLogo plain />
             <div className="right">
               <button className="iconbtn" aria-label="Harita" onClick={() => setView('map')}>
                 <Icon name="pin" />
@@ -595,12 +636,7 @@ export default function App() {
           </button>
         </div>
         <div className="dtop">
-          <div className="logo">
-            <span className="lm">
-              <Icon name="bolt" small />
-            </span>
-            EV Şarj
-          </div>
+          <BrandLogo />
           <div className="right">
             <button className="iconbtn" aria-label="Ara ve filtrele" onClick={() => setOverlay({ type: 'search' })}>
               <Icon name="search" />

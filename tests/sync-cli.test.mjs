@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, resolveSource } from '../scripts/sync-epdk.mjs';
+import {
+  parseArgs,
+  resolveSource,
+  buildEpdkListRequest,
+  formatEpdkHttpError,
+} from '../scripts/sync-epdk.mjs';
 
 describe('sync CLI', () => {
   it('parses dry-run, limit and file flags', () => {
@@ -20,5 +25,32 @@ describe('sync CLI', () => {
       { type: 'file', path: 'env.json' },
     );
     assert.equal(resolveSource({}, {}).type, 'remote');
+  });
+});
+
+describe('EPDK liste isteği', () => {
+  it('Swagger ile uyumlu GET, JSON başlıkları ve zorunlu gövde üretir', () => {
+    const request = buildEpdkListRequest('https://apigateway.epdk.gov.tr/sarjIstasyonlari/');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.url, 'https://apigateway.epdk.gov.tr/sarjIstasyonlari/');
+    assert.equal(request.headers.Accept, 'application/json');
+    assert.equal(request.headers['Content-Type'], 'application/json');
+    assert.deepEqual(JSON.parse(request.body), {
+      lisansNo: '?',
+      sarjIstasyonuNo: '?',
+      markaAdi: '?',
+      yesilSarjIstasyonuMu: '?',
+      sarjIstasyonuAdi: '?',
+      hizmetSekli: '?',
+    });
+  });
+
+  it('hata mesajına yanıt gövdesinin kısaltılmış halini ekler', () => {
+    const body = `{"message":"${'x'.repeat(400)}"}`;
+    const message = formatEpdkHttpError(400, body);
+    assert.match(message, /HTTP 400/);
+    assert.ok(message.length < 360);
+    assert.match(message, /\{"message":"/);
+    assert.doesNotMatch(message, /SUPABASE_SERVICE_ROLE_KEY/);
   });
 });
