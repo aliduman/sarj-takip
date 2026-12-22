@@ -63,10 +63,56 @@ export function connectorKind(connector) {
   return '';
 }
 
-export function pinKind(station) {
-  if (station?.hasDc || station?.has_dc) return 'dc';
-  if (station?.hasAc || station?.has_ac) return 'ac';
+export function pinKind(station, currentFilter = 'all') {
+  const hasDc = Boolean(station?.hasDc || station?.has_dc);
+  const hasAc = Boolean(station?.hasAc || station?.has_ac);
+  if (currentFilter === 'ac' && hasAc) return 'ac';
+  if (currentFilter === 'dc' && hasDc) return 'dc';
+  if (hasDc) return 'dc';
+  if (hasAc) return 'ac';
   return '';
+}
+
+export function formatTryInput(value) {
+  const raw = String(value || '').replace(/[^\d.,]/g, '');
+  if (!raw) return '';
+  const normalized = raw.replace(/\./g, ',');
+  const comma = normalized.indexOf(',');
+  if (comma === -1) return normalized.replace(/,/g, '');
+  const whole = normalized.slice(0, comma).replace(/,/g, '') || '0';
+  const fraction = normalized
+    .slice(comma + 1)
+    .replace(/,/g, '')
+    .slice(0, 2);
+  return `${whole},${fraction}`;
+}
+
+export function parseTryAmount(value) {
+  const text = String(value || '')
+    .trim()
+    .replace(/\s/g, '')
+    .replace(/TL/gi, '');
+  if (!text) return Number.NaN;
+  let normalized = text;
+  if (normalized.includes(',')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  }
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? amount : Number.NaN;
+}
+
+export function formatTryDisplay(value) {
+  if (value == null || String(value).trim() === '') return '';
+  const amount = typeof value === 'number' ? value : parseTryAmount(value);
+  if (!Number.isFinite(amount)) return formatTryInput(value);
+  return amount.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatChargeClock(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = istanbulParts(date);
+  return `${parts.hour}:${parts.minute}`;
 }
 
 export function formatNumber(value) {

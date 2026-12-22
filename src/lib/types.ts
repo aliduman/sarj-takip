@@ -48,11 +48,13 @@ export type SpendingSummary = {
   checkinCount: number;
 };
 
+export type CurrentFilter = 'all' | 'ac' | 'dc';
+
 export type Overlay =
   | { type: 'none' }
   | { type: 'search' }
   | { type: 'nearby' }
-  | { type: 'station'; stationNo: string }
+  | { type: 'station'; stationNo: string; current?: 'ac' | 'dc' }
   | { type: 'entry'; stationNo: string }
   | { type: 'detail'; stationNo: string }
   | { type: 'done'; stationNo: string };

@@ -5,7 +5,14 @@ export const PERIODS = [
   { id: 'year', label: 'Yıllık' },
 ];
 
+export const CURRENT_FILTERS = [
+  { id: 'all', label: 'Tümü' },
+  { id: 'ac', label: 'AC' },
+  { id: 'dc', label: 'DC' },
+];
+
 const ISTANBUL = 'Europe/Istanbul';
+const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
 function istanbulYmd(date) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -14,6 +21,61 @@ function istanbulYmd(date) {
     month: '2-digit',
     day: '2-digit',
   }).format(date);
+}
+
+export function chargeDayKey(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return istanbulYmd(date);
+}
+
+export function formatDayHeading(ymd, now = new Date()) {
+  if (!ymd) return '';
+  const current = now instanceof Date ? now : new Date(now);
+  const today = istanbulYmd(current);
+  if (ymd === today) return 'Bugün';
+  const yesterday = istanbulYmd(new Date(current.getTime() - 24 * 60 * 60 * 1000));
+  if (ymd === yesterday) return 'Dün';
+  const [year, month, day] = ymd.split('-');
+  return `${Number(day)} ${MONTHS_TR[Number(month) - 1]} ${year}`;
+}
+
+export function matchesCurrentFilter(station, filter = 'all') {
+  if (filter === 'ac') return Boolean(station?.hasAc || station?.has_ac);
+  if (filter === 'dc') return Boolean(station?.hasDc || station?.has_dc);
+  return true;
+}
+
+export function filterStationsByCurrent(stations, filter = 'all') {
+  return (stations || []).filter((station) => matchesCurrentFilter(station, filter));
+}
+
+export function filterCheckinsByDateRange(records, { from = '', to = '' } = {}) {
+  if (!from && !to) return records || [];
+  const start = from || to;
+  const end = to || from;
+  const min = start <= end ? start : end;
+  const max = start <= end ? end : start;
+  return (records || []).filter((record) => {
+    const day = chargeDayKey(record.chargedAt);
+    return day && day >= min && day <= max;
+  });
+}
+
+export function groupCheckinsByDay(records, now = new Date()) {
+  const groups = [];
+  const index = new Map();
+  for (const record of records || []) {
+    const day = chargeDayKey(record.chargedAt);
+    if (!day) continue;
+    if (!index.has(day)) {
+      const group = { day, label: formatDayHeading(day, now), records: [] };
+      index.set(day, group);
+      groups.push(group);
+    }
+    index.get(day).records.push(record);
+  }
+  return groups;
 }
 
 export function periodStart(period, now = new Date()) {
