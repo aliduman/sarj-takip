@@ -13,12 +13,13 @@ type Props = {
   stations: Station[];
   selectedNo?: string | null;
   origin: { lat: number; lng: number };
-  onSelect: (stationNo: string) => void;
+  currentFilter?: 'all' | 'ac' | 'dc';
+  onSelect: (stationNo: string, current: 'ac' | 'dc' | '') => void;
   onMoveEnd: (bounds: { minLat: number; minLng: number; maxLat: number; maxLng: number }) => void;
   locateNonce: number;
 };
 
-export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveEnd, locateNonce }: Props) {
+export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveEnd, locateNonce, currentFilter = 'all' }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Marker[]>([]);
@@ -72,15 +73,16 @@ export function MapView({ theme, stations, selectedNo, origin, onSelect, onMoveE
     markersRef.current = stations.map((station) => {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `pin ${pinKind(station)}${selectedNo === station.stationNo ? ' sel' : ''}`;
+      const kind = pinKind(station, currentFilter);
+      el.className = `pin ${kind}${selectedNo === station.stationNo ? ' sel' : ''}`;
       el.setAttribute('aria-label', station.name);
       el.addEventListener('click', (event) => {
         event.stopPropagation();
-        onSelectRef.current(station.stationNo);
+        onSelectRef.current(station.stationNo, kind === 'ac' || kind === 'dc' ? kind : '');
       });
       return new maplibregl.Marker({ element: el }).setLngLat([station.lng, station.lat]).addTo(map);
     });
-  }, [stations, selectedNo, theme]);
+  }, [stations, selectedNo, theme, currentFilter]);
 
   useEffect(() => {
     const map = mapRef.current;

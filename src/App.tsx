@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Icon } from './icons';
+import { HistoryCalendar } from './components/HistoryCalendar';
 import { MapView } from './components/MapView';
 import {
   addCheckin,
@@ -14,18 +15,31 @@ import {
   usingDemo,
 } from './lib/api';
 import { BATTERY_OPTIONS, SOCKET_OPTIONS, VEHICLE_CATALOG } from './lib/demo-data.mjs';
-import { filterStationCheckins, isOwnVehicle, PERIODS } from './lib/filters.mjs';
+import {
+  CURRENT_FILTERS,
+  filterCheckinsByDateRange,
+  filterStationCheckins,
+  filterStationsByCurrent,
+  groupCheckinsByDay,
+  isOwnVehicle,
+  PERIODS,
+} from './lib/filters.mjs';
 import {
   connectorKind,
   connectorLabel,
+  formatChargeClock,
   formatChargeTime,
   formatDistance,
   formatNumber,
+  formatTryDisplay,
+  formatTryInput,
   mapsLinks,
+  parseTryAmount,
+  pinKind,
   socketSummary,
 } from './lib/format.mjs';
 import { DEFAULT_ORIGIN, sortByDistance } from './lib/geo.mjs';
-import type { Checkin, Overlay, SpendingSummary, Station, Theme, Vehicle } from './lib/types';
+import type { Checkin, CurrentFilter, Overlay, SpendingSummary, Station, Theme, Vehicle } from './lib/types';
 
 const THEME_KEY = 'sarj-takip-theme';
 
@@ -37,6 +51,30 @@ function preferredConnector(vehicle: Vehicle | null) {
   const sockets = vehicle?.sockets || '';
   if (sockets === 'AC Type 2') return 'AC_TYPE2';
   return 'DC_CCS';
+}
+
+function CurrentFilterBar({
+  value,
+  onChange,
+}: {
+  value: CurrentFilter;
+  onChange: (next: CurrentFilter) => void;
+}) {
+  return (
+    <div className="current-filter" role="tablist" aria-label="Akım filtresi">
+      {CURRENT_FILTERS.map((item: { id: string; label: string }) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          aria-selected={value === item.id}
+          onClick={() => onChange(item.id as CurrentFilter)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export default function App() {
@@ -63,6 +101,12 @@ export default function App() {
   const [searchResults, setSearchResults] = useState<Station[]>([]);
   const [navOpen, setNavOpen] = useState(false);
   const [error, setError] = useState('');
+  const [currentFilter, setCurrentFilter] = useState<CurrentFilter>('all');
+  const [detailCurrent, setDetailCurrent] = useState<'ac' | 'dc' | ''>('');
+  const [historyFrom, setHistoryFrom] = useState('');
+  const [historyTo, setHistoryTo] = useState('');
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetDrag = useRef<{ startY: number; delta: number } | null>(null);
 
   const [brand, setBrand] = useState('Togg');
   const [model, setModel] = useState('T10X');
@@ -126,11 +170,21 @@ export default function App() {
     );
   }, []);
 
+  const visibleStations = useMemo(
+    () => filterStationsByCurrent(stations, currentFilter) as Station[],
+    [stations, currentFilter],
+  );
+
   const nearby = useMemo(() => {
-    const sorted = sortByDistance(stations, origin) as Station[];
+    const sorted = sortByDistance(visibleStations, origin) as Station[];
     const close = sorted.filter((station) => (station.distanceM ?? 0) <= 20000);
     return (close.length ? close : sorted).slice(0, 12);
-  }, [stations, origin]);
+  }, [visibleStations, origin]);
+
+  const visibleSearchResults = useMemo(() => {
+    const source = searchResults.length ? searchResults : stations;
+    return filterStationsByCurrent(source, currentFilter) as Station[];
+  }, [searchResults, stations, currentFilter]);
 
   const selectedStation =
     overlay.type === 'station' || overlay.type === 'entry' || overlay.type === 'detail' || overlay.type === 'done'
@@ -150,8 +204,12 @@ export default function App() {
     }
   }
 
-  async function openStation(stationNo: string) {
-    setOverlay({ type: 'station', stationNo });
+  async function openStation(stationNo: string, current?: 'ac' | 'dc' | '') {
+    const station = stations.find((item) => item.stationNo === stationNo);
+    const fallback = (pinKind(station, currentFilter) || '') as 'ac' | 'dc' | '';
+    const nextCurrent = current || fallback;
+    setOverlay({ type: 'station', stationNo, current: nextCurrent || undefined });
+    setDetailCurrent(nextCurrent);
     setPeriod('month');
     setBrandQuery('');
     setNavOpen(false);
@@ -159,13 +217,19 @@ export default function App() {
       const detail = await getStationDetail(stationNo);
       setStationDetail(detail);
       setOpenId(null);
+      if (!nextCurrent && detail?.station) {
+        const loaded = (pinKind(detail.station, currentFilter) || '') as 'ac' | 'dc' | '';
+        setDetailCurrent(loaded);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'İstasyon yüklenemedi');
     }
   }
 
-  function startEntry(stationNo: string) {
-    setConnector(preferredConnector(primary));
+  function startEntry(stationNo: string, current?: 'ac' | 'dc' | '') {
+    if (current === 'ac') setConnector('AC_TYPE2');
+    else if (current === 'dc') setConnector('DC_CCS');
+    else setConnector(preferredConnector(primary));
     setEnergy('');
     setPrice('');
     setStatus('success');
@@ -173,10 +237,38 @@ export default function App() {
     setOverlay({ type: 'entry', stationNo });
   }
 
+  function closeSheet() {
+    setOverlay({ type: 'none' });
+  }
+
+  function onSheetPointerDown(event: PointerEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest('input, textarea, select, button, a')) return;
+    sheetDrag.current = { startY: event.clientY, delta: 0 };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onSheetPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!sheetDrag.current || !sheetRef.current) return;
+    const delta = Math.max(0, event.clientY - sheetDrag.current.startY);
+    sheetDrag.current.delta = delta;
+    sheetRef.current.classList.add('dragging');
+    sheetRef.current.style.transform = `translateY(${delta}px)`;
+  }
+
+  function onSheetPointerUp() {
+    if (!sheetRef.current) return;
+    const delta = sheetDrag.current?.delta || 0;
+    sheetDrag.current = null;
+    sheetRef.current.classList.remove('dragging');
+    sheetRef.current.style.transform = '';
+    if (delta > 80) closeSheet();
+  }
+
   async function persistCharge() {
     if (!selectedStation || !primary) return;
-    const energyKwh = Number(energy);
-    const totalCostTry = Number(price);
+    const energyKwh = Number(String(energy).replace(',', '.'));
+    const totalCostTry = parseTryAmount(price);
     if (!energyKwh || totalCostTry < 0 || Number.isNaN(totalCostTry)) {
       setError('kW ve Fiyat (TL) gerekli');
       return;
@@ -230,8 +322,15 @@ export default function App() {
 
   const filteredCheckins = useMemo(() => {
     if (!stationDetail) return [];
-    return filterStationCheckins(stationDetail.checkins, { period, query: brandQuery }) as Checkin[];
-  }, [stationDetail, period, brandQuery]);
+    const list = filterStationCheckins(stationDetail.checkins, { period, query: brandQuery }) as Checkin[];
+    if (!detailCurrent) return list;
+    return list.filter((record) => connectorKind(record.connectorType) === detailCurrent);
+  }, [stationDetail, period, brandQuery, detailCurrent]);
+
+  const historyGroups = useMemo(() => {
+    const filtered = filterCheckinsByDateRange(history, { from: historyFrom, to: historyTo }) as Checkin[];
+    return groupCheckinsByDay(filtered) as Array<{ day: string; label: string; records: Checkin[] }>;
+  }, [history, historyFrom, historyTo]);
 
   const showVehicleForm = ready && (vehicles.length === 0 || editingVehicle || addingVehicle);
   const summaryFor = (vehicle: Vehicle) =>
@@ -385,23 +484,39 @@ export default function App() {
               <h2 className="h2" style={{ fontSize: 17, margin: '32px 0 4px' }}>
                 Şarj kayıtlarım
               </h2>
+              <HistoryCalendar
+                from={historyFrom}
+                to={historyTo}
+                onChange={({ from, to }) => {
+                  setHistoryFrom(from);
+                  setHistoryTo(to);
+                }}
+              />
               {history.length === 0 ? <p className="empty">Henüz şarj kaydın yok.</p> : null}
-              {history.map((record) => (
-                <div className="rec" key={record.id}>
-                  <div className="l1">
-                    <span className="car">{record.stationName}</span>
-                    <span className="time">{formatChargeTime(record.chargedAt)}</span>
-                  </div>
-                  <div className="l2">
-                    <span className={`sock ${connectorKind(record.connectorType)}`}>{connectorLabel(record.connectorType)}</span>
-                    <span className="num">
-                      <b>{formatNumber(record.energyKwh)} kW</b>
-                    </span>
-                    <span className="num">
-                      <b>{formatNumber(record.totalCostTry)} TL</b>
-                    </span>
-                  </div>
-                </div>
+              {history.length > 0 && historyGroups.length === 0 ? (
+                <p className="empty">Bu tarihte şarj kaydı yok.</p>
+              ) : null}
+              {historyGroups.map((group) => (
+                <section key={group.day}>
+                  <h3 className="day-head">{group.label}</h3>
+                  {group.records.map((record) => (
+                    <div className="rec" key={record.id}>
+                      <div className="l1">
+                        <span className="car">{record.stationName}</span>
+                        <span className="time">{formatChargeClock(record.chargedAt)}</span>
+                      </div>
+                      <div className="l2">
+                        <span className={`sock ${connectorKind(record.connectorType)}`}>{connectorLabel(record.connectorType)}</span>
+                        <span className="num">
+                          <b>{formatNumber(record.energyKwh)} kW</b>
+                        </span>
+                        <span className="num">
+                          <b>{formatNumber(record.totalCostTry)} TL</b>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </section>
               ))}
             </div>
           </div>
@@ -417,13 +532,29 @@ export default function App() {
       <div className="screen">
         <MapView
           theme={theme}
-          stations={stations}
+          stations={visibleStations}
           selectedNo={overlay.type === 'station' ? overlay.stationNo : null}
           origin={origin}
+          currentFilter={currentFilter}
           onSelect={openStation}
           onMoveEnd={loadBounds}
           locateNonce={locateNonce}
         />
+
+        <div className="map-filter" role="tablist" aria-label="Akım filtresi">
+          {CURRENT_FILTERS.map((item: { id: string; label: string }) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              data-current={item.id}
+              aria-selected={currentFilter === item.id}
+              onClick={() => setCurrentFilter(item.id as CurrentFilter)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
 
         <div className="map-top">
           <button className="iconbtn" aria-label="Ara ve filtrele" onClick={() => setOverlay({ type: 'search' })}>
@@ -475,15 +606,31 @@ export default function App() {
         {overlay.type === 'nearby' || overlay.type === 'search' ? (
           <>
             <button className="scrim" aria-label="Kapat" onClick={() => setOverlay({ type: 'none' })} />
-            <div className={`sheet ${overlay.type === 'nearby' ? 'near-sheet' : 'search-sheet'}`} role="dialog">
+            <div
+              ref={sheetRef}
+              className={`sheet ${overlay.type === 'nearby' ? 'near-sheet' : 'search-sheet'}`}
+              role="dialog"
+              onPointerDown={onSheetPointerDown}
+              onPointerMove={onSheetPointerMove}
+              onPointerUp={onSheetPointerUp}
+              onPointerCancel={onSheetPointerUp}
+            >
               <div className="grabber" />
               <div className="sheet-head">
-                <h2 className="h1" style={{ fontSize: 24 }}>
-                  {overlay.type === 'nearby' ? 'Nerede şarj ettin?' : 'İstasyon ara'}
-                </h2>
-                <p className="lead" style={{ marginTop: 6 }}>
-                  {overlay.type === 'nearby' ? 'Yakınındaki istasyonlar' : 'Ad, marka veya adres'}
-                </p>
+                <div className="sheet-title-row">
+                  <div>
+                    <h2 className="h1" style={{ fontSize: 24 }}>
+                      {overlay.type === 'nearby' ? 'Nerede şarj ettin?' : 'İstasyon ara'}
+                    </h2>
+                    <p className="lead" style={{ marginTop: 6 }}>
+                      {overlay.type === 'nearby' ? 'Yakınındaki istasyonlar' : 'Ad, marka veya adres'}
+                    </p>
+                  </div>
+                  <button className="iconbtn plain" aria-label="Kapat" onClick={closeSheet}>
+                    <Icon name="close" />
+                  </button>
+                </div>
+                <CurrentFilterBar value={currentFilter} onChange={setCurrentFilter} />
                 {overlay.type === 'search' ? (
                   <label className="srch">
                     <Icon name="search" small />
@@ -501,7 +648,7 @@ export default function App() {
               </div>
               <div className="sheet-body">
                 <div className="rows">
-                  {(overlay.type === 'nearby' ? nearby : searchResults.length ? searchResults : stations).map((station) => (
+                  {(overlay.type === 'nearby' ? nearby : visibleSearchResults).map((station) => (
                     <button
                       className="row"
                       key={station.stationNo}
@@ -545,6 +692,30 @@ export default function App() {
                   <Icon name="close" />
                 </button>
               </div>
+              {stationDetail.station.hasAc || stationDetail.station.hasDc ? (
+                <div className="detail-current" role="group" aria-label="Soket akımı">
+                  {stationDetail.station.hasAc ? (
+                    <button
+                      type="button"
+                      className="ac"
+                      aria-pressed={detailCurrent === 'ac'}
+                      onClick={() => setDetailCurrent('ac')}
+                    >
+                      AC
+                    </button>
+                  ) : null}
+                  {stationDetail.station.hasDc ? (
+                    <button
+                      type="button"
+                      className="dc"
+                      aria-pressed={detailCurrent === 'dc'}
+                      onClick={() => setDetailCurrent('dc')}
+                    >
+                      DC
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
               <div style={{ marginTop: 20 }}>
                 <button className="btn secondary" style={{ width: '100%' }} onClick={() => setNavOpen((v) => !v)}>
                   <Icon name="nav" small />
@@ -638,7 +809,7 @@ export default function App() {
               </div>
             </div>
             <div className="sheet-foot">
-              <button className="btn primary" onClick={() => startEntry(stationDetail.station.stationNo)}>
+              <button className="btn primary" onClick={() => startEntry(stationDetail.station.stationNo, detailCurrent)}>
                 Burada Şarj Ettim
               </button>
             </div>
@@ -708,7 +879,8 @@ export default function App() {
                         id="price"
                         inputMode="decimal"
                         value={price}
-                        onChange={(event) => setPrice(event.target.value)}
+                        onChange={(event) => setPrice(formatTryInput(event.target.value))}
+                        onBlur={() => setPrice((current) => formatTryDisplay(current))}
                       />
                       <span className="unit">TL</span>
                     </div>
@@ -724,7 +896,7 @@ export default function App() {
                   <button
                     className="textlink"
                     onClick={() => {
-                      if (!Number(energy) || price === '' || Number.isNaN(Number(price))) {
+                      if (!Number(String(energy).replace(',', '.')) || price === '' || Number.isNaN(parseTryAmount(price))) {
                         setError('kW ve Fiyat (TL) gerekli');
                         return;
                       }
@@ -817,7 +989,7 @@ export default function App() {
               <p className="lead">
                 {entryStation.networkBrand} · {entryStation.name}
                 <br />
-                {connectorLabel(connector)} · {energy} kW · {price} TL
+                {connectorLabel(connector)} · {energy} kW · {formatTryDisplay(price)} TL
               </p>
             </div>
             <div className="page-foot">

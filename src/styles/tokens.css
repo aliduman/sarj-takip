@@ -30,6 +30,10 @@
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.45);
   --scrim: rgba(5, 7, 10, 0.55);
+
+  --map-overlay-bg: #2C3340;
+  --map-overlay-border: #9AA3B2;
+  --map-overlay-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
 }
 
 [data-theme="light"] {
@@ -61,6 +65,10 @@
   --shadow-float: 0 6px 20px rgba(17, 20, 24, 0.10);
   --shadow-sheet: 0 -12px 40px rgba(17, 20, 24, 0.12);
   --scrim: rgba(17, 20, 24, 0.32);
+
+  --map-overlay-bg: #FFFFFF;
+  --map-overlay-border: #D1D5DB;
+  --map-overlay-shadow: 0 8px 22px rgba(17, 20, 24, 0.16);
 }
 
 :root {
