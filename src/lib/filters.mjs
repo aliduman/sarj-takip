@@ -163,6 +163,18 @@ export function defaultDetailCurrent() {
   return 'all';
 }
 
+export const STATION_HISTORY_PREVIEW_COUNT = 2;
+
+export function previewStationCheckins(records, count = STATION_HISTORY_PREVIEW_COUNT) {
+  return [...(records || [])]
+    .sort((a, b) => new Date(b.chargedAt).getTime() - new Date(a.chargedAt).getTime())
+    .slice(0, count);
+}
+
+export function hasMoreStationCheckins(records, count = STATION_HISTORY_PREVIEW_COUNT) {
+  return (records || []).length > count;
+}
+
 export function summarizeBrandCheckins(records) {
   const groups = new Map();
   for (const record of records || []) {
