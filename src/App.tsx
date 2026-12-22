@@ -46,6 +46,7 @@ import {
   socketSummary,
 } from './lib/format.mjs';
 import { DEFAULT_ORIGIN, sortByDistance } from './lib/geo.mjs';
+import { detectPlatform, resolveOperatorAppLink } from './lib/operator-apps.mjs';
 import { markOnboardingDone, shouldShowOnboarding } from './lib/onboarding.mjs';
 import type { Checkin, CurrentFilter, Overlay, SpendingSummary, Station, Theme, Vehicle } from './lib/types';
 
@@ -349,6 +350,10 @@ export default function App() {
     () => (stationDetail ? (groupStationSockets(stationDetail.station) as Array<{ label: string; kind: string }>) : []),
     [stationDetail],
   );
+
+  const operatorApp = stationDetail
+    ? resolveOperatorAppLink(stationDetail.station.networkBrand, detectPlatform())
+    : null;
 
   const historyGroups = useMemo(() => {
     const filtered = filterCheckinsByDateRange(history, { from: historyFrom, to: historyTo }) as Checkin[];
@@ -819,6 +824,16 @@ export default function App() {
                       Google Maps
                     </a>
                   </div>
+                ) : null}
+                {operatorApp ? (
+                  <a
+                    className="btn secondary operator-app"
+                    href={operatorApp.href}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    {operatorApp.label}
+                  </a>
                 ) : null}
               </div>
             </div>

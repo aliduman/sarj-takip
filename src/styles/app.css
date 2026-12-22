@@ -245,6 +245,7 @@ svg.i.sm { width: 18px; height: 18px; }
 }
 
 .nav-choice { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.station-sheet .operator-app { width: 100%; margin-top: 8px; text-decoration: none; }
 .theme-row { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 .search-sheet .sheet-body { padding-bottom: 32px; }
 .day-head { margin: 20px 0 4px; font-size: 14px; font-weight: 650; color: var(--text-secondary); }
