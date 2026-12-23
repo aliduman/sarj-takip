@@ -266,7 +266,16 @@ svg.i.sm { width: 18px; height: 18px; }
   .status { padding: 0 7px; }
 }
 
-.nav-choice { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.directions-overlay { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+.directions-overlay .scrim { position: fixed; inset: 0; z-index: 40; }
+.directions-overlay .scrim,
+.directions-overlay .directions-sheet { pointer-events: auto; }
+.directions-overlay .directions-sheet { z-index: 41; }
+.directions-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: min(88vh, 520px); }
+.directions-app-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.directions-app-list li { margin: 0; }
+.directions-app-btn,
+.directions-cancel-btn { width: 100%; min-height: var(--touch-min); }
 .station-sheet .operator-app { width: 100%; margin-top: 8px; text-decoration: none; }
 .theme-row { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 .search-sheet .sheet-body { padding-bottom: 32px; }
@@ -400,6 +409,12 @@ svg.i.sm { width: 18px; height: 18px; }
     animation: cardIn var(--dur-sheet) var(--ease-sheet) both; max-height: calc(100% - 48px);
   }
   .history-cal-sheet .grabber { display: none; }
+  .directions-sheet {
+    left: 50%; top: 50%; right: auto; bottom: auto; width: min(400px, calc(100% - 48px));
+    transform: translate(-50%, -50%); border-radius: var(--radius-lg); box-shadow: var(--shadow-float);
+    animation: cardIn var(--dur-sheet) var(--ease-sheet) both; max-height: calc(100% - 48px);
+  }
+  .directions-sheet .grabber { display: none; }
   .vehicle-desk { width: 480px; margin: 0 auto; }
   .center-card { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 48px)); background: var(--surface); border-radius: 28px; box-shadow: var(--shadow-float); animation: cardIn var(--dur-sheet) var(--ease-sheet) both; max-height: calc(100% - 48px); }
 }
