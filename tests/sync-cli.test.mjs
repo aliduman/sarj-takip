@@ -29,20 +29,13 @@ describe('sync CLI', () => {
 });
 
 describe('EPDK liste isteği', () => {
-  it('Swagger ile uyumlu GET, JSON başlıkları ve zorunlu gövde üretir', () => {
+  it('EPDK listesi için GET, JSON başlıkları ve boş filtre gövdesi ({}) üretir', () => {
     const request = buildEpdkListRequest('https://apigateway.epdk.gov.tr/sarjIstasyonlari/');
     assert.equal(request.method, 'GET');
     assert.equal(request.url, 'https://apigateway.epdk.gov.tr/sarjIstasyonlari/');
     assert.equal(request.headers.Accept, 'application/json');
     assert.equal(request.headers['Content-Type'], 'application/json');
-    assert.deepEqual(JSON.parse(request.body), {
-      lisansNo: '?',
-      sarjIstasyonuNo: '?',
-      markaAdi: '?',
-      yesilSarjIstasyonuMu: '?',
-      sarjIstasyonuAdi: '?',
-      hizmetSekli: '?',
-    });
+    assert.deepEqual(JSON.parse(request.body), {});
   });
 
   it('hata mesajına yanıt gövdesinin kısaltılmış halini ekler', () => {
