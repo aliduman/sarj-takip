@@ -16,15 +16,9 @@ const DEFAULT_EPDK_URL = 'https://apigateway.epdk.gov.tr/sarjIstasyonlari/';
 const DEFAULT_BATCH_SIZE = 750;
 const EPDK_ERROR_BODY_LIMIT = 300;
 
-// Swagger: GET /sarjIstasyonlari/ gövdesi zorunlu JSON filtredir. "?" tüm kayıtları ister.
-export const EPDK_LIST_FILTER = {
-  lisansNo: '?',
-  sarjIstasyonuNo: '?',
-  markaAdi: '?',
-  yesilSarjIstasyonuMu: '?',
-  sarjIstasyonuAdi: '?',
-  hizmetSekli: '?',
-};
+// EPDK GET /sarjIstasyonlari/ JSON gövde ister; boş nesne ({}) tüm istasyonları döner.
+// "?" değerleri gerçek filtre gibi işlenip numRows: 0 döndürdüğünden kullanılmaz.
+export const EPDK_LIST_FILTER = {};
 
 export function parseArgs(argv) {
   const args = {
